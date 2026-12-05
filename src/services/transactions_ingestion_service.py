@@ -32,6 +32,7 @@ from repositories.security_repo import (
 )
 
 from repositories.transaction_repo import (
+    DuplicateTransactionError,
     TransactionRepository,
 )
 
@@ -275,6 +276,16 @@ class TransactionsIngestionService(BaseIngestionService):
                         transaction
                     )
                     rows_imported += 1
+
+            except DuplicateTransactionError:
+                logger.info(
+                    "Skipping duplicate transaction "
+                    "action=%s, symbol=%s, amount=%s",
+                    row.action,
+                    row.symbol,
+                    row.amount,
+                )
+                continue
 
             except Exception:
 

@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-import psycopg
+import psycopg2
 
 from repositories.transaction_repo import (
     TransactionRepository,
@@ -168,7 +168,21 @@ def test_insert_transaction_success(
     assert result.action == "BUY"
     assert result.purpose == "RMD"
 
-    cursor.execute.assert_called_once()
+    assert cursor.execute.call_count == 3
+
+    assert (
+        cursor.execute.call_args_list[0].args[0]
+        == "SAVEPOINT transaction_insert_savepoint"
+    )
+
+    assert "INSERT INTO cycleguard.transactions" in (
+        cursor.execute.call_args_list[1].args[0]
+    )
+
+    assert (
+        cursor.execute.call_args_list[2].args[0]
+        == "RELEASE SAVEPOINT transaction_insert_savepoint"
+    )
 
 def test_get_by_id_returns_transaction_with_purpose(
     repository,
@@ -362,7 +376,7 @@ def test_count_by_import_history_id_database_error(
         .__enter__.return_value
     )
 
-    cursor.execute.side_effect = psycopg.Error()
+    cursor.execute.side_effect = psycopg2.Error()
 
     with pytest.raises(
         TransactionRepositoryError,

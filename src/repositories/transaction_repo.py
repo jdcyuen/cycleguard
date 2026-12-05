@@ -3,7 +3,7 @@ from config import account_config_loader
 from models.transaction import Transaction
 from typing import Optional
 
-import psycopg
+import psycopg2
 
 from core.logger import get_logger
 
@@ -13,7 +13,9 @@ logger = get_logger(__name__)
 class TransactionRepositoryError(Exception):
     """Raised when transaction repository operations fail."""
 
-
+class DuplicateTransactionError(TransactionRepositoryError):
+    """Raised when a transaction violates the duplicate fingerprint."""
+	
 class TransactionRepository:
     """
     Repository for cycleguard.transactions table.
@@ -25,110 +27,47 @@ class TransactionRepository:
     ):
         self.conn = conn
 
+
     def insert(
         self,
         transaction: Transaction,
     ) -> Transaction:
-    
         """
         Insert a transaction record.
 
         Returns:
-             Transaction with its generated id populated.
+            Transaction with its generated id populated.
         """
-        
+
         logger.info(
             "Inserting transaction "
             "account_id=%s "
             "symbol=%s "
             "run_date=%s "
-            "action=%s",
+            "action=%s "
+            "import_history_id=%s",
             transaction.account_id,
             transaction.symbol,
             transaction.run_date,
             transaction.action,
             transaction.import_history_id,
         )
-        logger.debug(
-            "run_date=%r (%s)",
-            transaction.run_date,
-            type(transaction.run_date),
-        )
-
-        logger.debug(
-            "settlement_date=%r (%s)",
-            transaction.settlement_date,
-            type(transaction.settlement_date),
-        )
 
         logger.debug(
             "Transaction: %s",
             transaction,
-        )     
+        )
 
         try:
+            transaction_id: int
+
             with self.conn.cursor() as cur:
-
-                logger.debug(
-                    "run_date=%r (%s)",
-                    transaction.run_date,
-                    type(transaction.run_date),
-                )
-
-                logger.debug(
-                    "settlement_date=%r (%s)",
-                    transaction.settlement_date,
-                    type(transaction.settlement_date),
-                )
-                params = (
-                    transaction.import_history_id,
-                    transaction.account_id,
-                    transaction.security_id,
-                    transaction.run_date,
-                    transaction.settlement_date,
-                    transaction.action,
-                    transaction.trade_type,
-                    transaction.purpose,
-                    transaction.price,
-                    transaction.quantity,
-                    transaction.commission,
-                    transaction.fees,
-                    transaction.accrued_interest,
-                    transaction.amount,
-                    transaction.cash_balance,
-                )
-
-                logger.debug("SQL parameters: %r", params)
-
                 cur.execute(
-                    """
-                    INSERT INTO cycleguard.transactions
-                    (
-                        import_history_id,
-                        account_id,
-                        security_id,
-                        run_date,
-                        settlement_date,
-                        action,
-                        trade_type,
-                        purpose,
-                        price,
-                        quantity,
-                        commission,
-                        fees,
-                        accrued_interest,
-                        amount,
-                        cash_balance
-                    )
-                    VALUES
-                    (
-                        %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s
-                    )
-                    RETURNING id
-                    """,
-                    (
+                    "SAVEPOINT transaction_insert_savepoint"
+                )
+
+                try:
+                    params = (
                         transaction.import_history_id,
                         transaction.account_id,
                         transaction.security_id,
@@ -144,13 +83,67 @@ class TransactionRepository:
                         transaction.accrued_interest,
                         transaction.amount,
                         transaction.cash_balance,
-                    ),
-                )
+                    )
 
-                transaction_id = cur.fetchone()[0]
+                    logger.debug(
+                        "SQL parameters: %r",
+                        params,
+                    )
+
+                    cur.execute(
+                        """
+                        INSERT INTO cycleguard.transactions
+                        (
+                            import_history_id,
+                            account_id,
+                            security_id,
+                            run_date,
+                            settlement_date,
+                            action,
+                            trade_type,
+                            purpose,
+                            price,
+                            quantity,
+                            commission,
+                            fees,
+                            accrued_interest,
+                            amount,
+                            cash_balance
+                        )
+                        VALUES
+                        (
+                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s
+                        )
+                        RETURNING id
+                        """,
+                        params,
+                    )
+
+                    transaction_id = cur.fetchone()[0]
+
+                except Exception:
+                    cur.execute(
+                        "ROLLBACK TO SAVEPOINT "
+                        "transaction_insert_savepoint"
+                    )
+                    cur.execute(
+                        "RELEASE SAVEPOINT "
+                        "transaction_insert_savepoint"
+                    )
+                    raise
+
+                else:
+                    cur.execute(
+                        "RELEASE SAVEPOINT "
+                        "transaction_insert_savepoint"
+                    )
 
             logger.info(
-                f"Transaction inserted successfully for account_id={transaction.account_id}"
+                "Transaction inserted successfully "
+                "for account_id=%s",
+                transaction.account_id,
             )
 
             return Transaction(
@@ -173,18 +166,41 @@ class TransactionRepository:
                 import_history_id=transaction.import_history_id,
             )
 
-        except psycopg.IntegrityError as exc:
+        except psycopg2.errors.UniqueViolation as exc:
+            if exc.diag.constraint_name == "uq_transaction":
+                logger.info(
+                    "Duplicate transaction detected "
+                    "account_id=%s",
+                    transaction.account_id,
+                )
+
+                raise DuplicateTransactionError(
+                    "Duplicate transaction "
+                    f"for account_id={transaction.account_id}"
+                ) from exc
+
             logger.error(
                 "Transaction integrity error",
                 exc_info=True,
             )
 
             raise TransactionRepositoryError(
-                "Transaction already exists "
+                "Transaction integrity error "
                 f"for account_id={transaction.account_id}"
             ) from exc
 
-        except psycopg.Error as exc:
+        except psycopg2.IntegrityError as exc:
+            logger.error(
+                "Transaction integrity error",
+                exc_info=True,
+            )
+
+            raise TransactionRepositoryError(
+                "Transaction integrity error "
+                f"for account_id={transaction.account_id}"
+            ) from exc
+
+        except psycopg2.Error as exc:
             logger.error(
                 "Transaction database error",
                 exc_info=True,
@@ -194,26 +210,24 @@ class TransactionRepository:
                 "Failed to insert transaction "
                 f"for account_id={transaction.account_id}"
             ) from exc
-
-
     def exists(
         self,
         transaction: Transaction,
     ) -> bool:
-
         """
-        
         Returns True if an equivalent transaction already exists.
 
         Duplicate transactions are identified by:
+            - account_id
+            - run_date
+            - security_id
+            - amount
+            - action
+            - settlement_date
+            - price
+            - quantity
 
-            • account_id
-            • run_date
-            • security_id
-            • amount
-            • action
-            • trade_type
-            
+        NULL values match NULL values.
         """
 
         logger.info(
@@ -233,9 +247,8 @@ class TransactionRepository:
 
         try:
             with self.conn.cursor() as cur:
-
                 cur.execute(
-                     """
+                    """
                     SELECT EXISTS (
                         SELECT 1
                         FROM cycleguard.transactions
@@ -244,7 +257,9 @@ class TransactionRepository:
                         AND security_id IS NOT DISTINCT FROM %s
                         AND amount = %s
                         AND action = %s
-                        AND trade_type = %s
+                        AND settlement_date IS NOT DISTINCT FROM %s
+                        AND price IS NOT DISTINCT FROM %s
+                        AND quantity IS NOT DISTINCT FROM %s
                     )
                     """,
                     (
@@ -253,12 +268,14 @@ class TransactionRepository:
                         transaction.security_id,
                         transaction.amount,
                         transaction.action,
-                        transaction.trade_type,
+                        transaction.settlement_date,
+                        transaction.price,
+                        transaction.quantity,
                     ),
                 )
 
                 row = cur.fetchone()
-                exists = bool(row[0]) if row else False
+                exists: bool = bool(row[0]) if row else False
 
                 if exists:
                     logger.info("Duplicate transaction found.")
@@ -267,7 +284,7 @@ class TransactionRepository:
 
                 return exists
 
-        except psycopg.Error as exc:
+        except psycopg2.Error as exc:
             logger.exception("Failed checking transaction existence.")
 
             raise TransactionRepositoryError(
@@ -353,7 +370,7 @@ class TransactionRepository:
                     cash_balance=row[15],
                 )
 
-        except psycopg.Error as exc:
+        except psycopg2.Error as exc:
 
             logger.exception(
                 "Failed retrieving transaction id=%s",
@@ -438,7 +455,7 @@ class TransactionRepository:
                     for row in rows
                 ]
 
-        except psycopg.Error as exc:
+        except psycopg2.Error as exc:
 
             logger.exception(
                 "Failed retrieving transactions for account_id=%s",
@@ -549,7 +566,7 @@ class TransactionRepository:
 
             return count
 
-        except psycopg.Error as exc:
+        except psycopg2.Error as exc:
             logger.exception(
                 "Failed counting transactions "
                 "for import_history_id=%s",

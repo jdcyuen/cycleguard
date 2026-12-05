@@ -20,13 +20,13 @@ class Transaction:
     settlement_date: Optional[date] = None
 
     action: str = ""
-    trade_type: str = ""
+    trade_type: Optional[str] = None
     purpose: str = ""
 
-    price: Decimal = Decimal("0")
-    quantity: Decimal = Decimal("0")
-    commission: Decimal = Decimal("0")
-    fees: Decimal = Decimal("0")
-    accrued_interest: Decimal = Decimal("0")
+    price: Optional[Decimal] = None
+    quantity: Optional[Decimal] = None
+    commission: Optional[Decimal] = None
+    fees: Optional[Decimal] = None
+    accrued_interest: Optional[Decimal] = None
     amount: Decimal = Decimal("0")
-    cash_balance: Decimal = Decimal("0")
+    cash_balance: Optional[Decimal] = None
