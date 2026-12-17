@@ -47,14 +47,51 @@ class MarketPhaseDetector:
             tickers,
             period=period,
         )
+		
+    def _fetch_trend_ohlc(self) -> pd.DataFrame:
+        """Fetch daily OHLC history for the configured Trend instrument."""
+        trend_config = self.signals.get("trend", {})
+        trend_inputs = trend_config.get("inputs", ["^GSPC"])
+        trend_proxy = trend_inputs[0]
+        history_period = trend_config.get("history_period", "2y")
+
+        #The variable now holds a reference to that method.
+        fetch_ohlc = getattr(self.data_provider, "fetch_ohlc", None)
+
+        if not callable(fetch_ohlc):
+            logger.warning(
+                "Provider %s does not support OHLC data; "
+                "Trend OHLC evaluation will be unavailable.",
+                type(self.data_provider).__name__,
+            )
+            return pd.DataFrame()
+
+        try:
+            ohlc = fetch_ohlc(trend_proxy, period=history_period)
+        except Exception:
+            logger.exception(
+                "Failed to fetch Trend OHLC data for %s.",
+                trend_proxy,
+            )
+            return pd.DataFrame()
+
+        logger.debug(
+            "Fetched Trend OHLC data for %s: rows=%d, period=%s",
+            trend_proxy,
+            len(ohlc),
+            history_period,
+        )
+
+        return ohlc	
+
 
     def get_regime_data(self) -> dict:
         """
-        Fetch and prepare market data for the new RegimeEngine.
+        Fetch and prepare market data for the RegimeEngine.
 
         Returns the normalized data structure expected by regime signals.
         """
-        trend_inputs = self.signals.get("trend", {}).get("inputs", ["SPY"])
+        trend_inputs = self.signals.get("trend", {}).get("inputs", ["^GSPC"])
         trend_proxy = trend_inputs[0]
 
         volatility_inputs = self.signals.get(
@@ -90,6 +127,8 @@ class MarketPhaseDetector:
         )
 
         closes = self._fetch_daily_closes(all_tickers, period="1y")
+        ohlc = self._fetch_trend_ohlc()
+
         logger.debug(
             "Fetched regime market data: rows=%d, columns=%d",
             len(closes),
@@ -103,11 +142,16 @@ class MarketPhaseDetector:
                 "latest": {},
                 "dma50": {},
                 "dma200": {},
+                "ohlc": ohlc,
             }
 
         latest = closes.ffill().iloc[-1]
-        dma50 = closes.apply(lambda series: series.dropna().rolling(window=50).mean().iloc[-1])
-        dma200 = closes.apply(lambda series: series.dropna().rolling(window=200).mean().iloc[-1])
+        dma50 = closes.apply(
+            lambda series: series.dropna().rolling(window=50).mean().iloc[-1]
+        )
+        dma200 = closes.apply(
+            lambda series: series.dropna().rolling(window=200).mean().iloc[-1]
+        )
         cape = self.cape_data_provider.get_latest()
 
         logger.debug(
@@ -123,6 +167,8 @@ class MarketPhaseDetector:
             },
             "dma50": dma50.to_dict(),
             "dma200": dma200.to_dict(),
+            "ohlc": ohlc,
         }
+
 
     

@@ -11,17 +11,38 @@ regime_system:
   signals:
 
     trend:
+      class_path: "engine.regime.signals.trend.TrendSignal"
+      enabled: true
+
+      # S&P 500 Index is the broad-market reference for Trend analysis.
       inputs:
-        - "SPY"
-      method: "price_vs_sma"
+        - "^GSPC"
 
-      thresholds:
-        bullish: 1.00      # above long-term trend
-        neutral: 0.98
-        bearish: 0.95
+      # Two years of daily observations provide sufficient history
+      # for moving averages, ADX, price structure, and persistence.
+      history_period: "2y"
 
+      # Price Structure Analysis identifies confirmed swing highs and lows.
+      price_structure:
+        # Two trading days on each side establish a five-day pivot.
+        pivot_days: 2
+
+        # Number of subsequent trading days required to confirm a pivot.
+        confirmation_days: 2
+
+        # Number of recent trading days used for swing analysis.
+        lookback_days: 60
+
+        # Minimum confirmed swing points required for analysis.
+        minimum_swing_points: 3
+
+        # Minimum percentage of successive swing movements
+        # that must support a direction for it to be considered established.
+        directional_consistency_threshold: 75
 
     breadth:
+      class_path: "engine.regime.signals.breadth.BreadthSignal"
+      enabled: true
       inputs:
         - "XLC"
         - "XLY"
@@ -44,6 +65,8 @@ regime_system:
 
 
     volatility:
+      class_path: "engine.regime.signals.volatility.VolatilitySignal"
+      enabled: true
       inputs:
         - "^VIX"
 
@@ -56,6 +79,8 @@ regime_system:
 
 
     leadership:
+      class_path: "engine.regime.signals.leadership.LeadershipSignal"
+      enabled: true
       inputs:
         - "SMH"
         - "QQQ"
@@ -63,12 +88,16 @@ regime_system:
 
 
     credit:
+      class_path: "engine.regime.signals.credit.CreditSignal"
+      enabled: true
       inputs:
         - "JNK"
         - "SHY"
       method: "credit_spread_proxy"
 
     cape:
+      class_path: "engine.regime.signals.cape.CapeSignal"
+      enabled: true
       inputs:
         - "CAPE"
       method: "valuation"

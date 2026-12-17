@@ -52,6 +52,43 @@ class YFinanceDataProvider(IDataProvider):
         result.columns = [tickers[0]]
         return result
 
+    def fetch_ohlc(
+        self,
+        ticker: str,
+        period: str = "2y",
+    ) -> pd.DataFrame:
+        """
+        Fetch daily high, low, and closing prices for a ticker.
+
+        Returns lowercase columns: high, low, close.
+        Prices are unadjusted to preserve reported daily trading ranges.
+        """
+        try:
+            df = yf.download(
+                ticker,
+                period=period,
+                progress=False,
+                auto_adjust=False,
+            )
+        except Exception as exc:
+            raise DataProviderError(
+                f"Failed to fetch OHLC market data for ticker: {ticker}"
+            ) from exc
+
+        if df.empty:
+            raise DataProviderError(
+                f"No OHLC data found for ticker {ticker}"
+            )
+
+        # yfinance may return MultiIndex columns, even for one ticker.
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+
+        df = df[["High", "Low", "Close"]].dropna()
+        df.columns = ["high", "low", "close"]
+
+        return df
+
     def fetch_52_week_range(self, ticker: str) -> dict:
         """
         Fetch the 52-week low and high for a security.

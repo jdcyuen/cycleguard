@@ -4,6 +4,7 @@ from typing import Any
 class RegimeClassifier:
     """
     Determines the market regime from evaluated signal results.
+	The RegimeClassifier determines the overall market regime by looking at the results produced by the individual market signals.
 
     The classifier does not evaluate individual signals. It only applies
     configured regime conditions to already-evaluated signal results.

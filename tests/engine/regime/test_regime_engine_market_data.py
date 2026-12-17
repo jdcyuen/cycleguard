@@ -39,26 +39,37 @@ def test_regime_engine_accepts_market_phase_detector_data(mock_download):
         config={},
         cape_data_provider=cape_provider,
     )
-    market_data = detector.get_regime_data()
+    with patch.object(
+        MarketPhaseDetector,
+        "_fetch_trend_ohlc",
+        return_value=pd.DataFrame(),
+    ):
+        market_data = detector.get_regime_data()
 
     config = {
         "signals": {
             "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
                 "inputs": ["SPY"],
             },
             "breadth": {
+                "class_path": "engine.regime.signals.breadth.BreadthSignal",
                 "inputs": ["SPY"],
             },
             "volatility": {
+                "class_path": "engine.regime.signals.volatility.VolatilitySignal",
                 "inputs": ["^VIX"],
             },
             "leadership": {
+                "class_path": "engine.regime.signals.leadership.LeadershipSignal",
                 "inputs": ["SMH", "QQQ"],
             },
             "credit": {
+                "class_path": "engine.regime.signals.credit.CreditSignal",
                 "inputs": ["JNK", "SHY"],
             },
             "cape": {
+                "class_path": "engine.regime.signals.cape.CapeSignal",
                 "inputs": ["CAPE"],
             },
         },

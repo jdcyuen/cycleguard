@@ -784,7 +784,13 @@ def test_evaluate_uses_real_regime_engine(
     }
 
     regime_config = {
-        "signals": {},
+        "signals": {
+            "cape": {
+                "class_path": "engine.regime.signals.cape.CapeSignal",
+                "enabled": True,
+                "inputs": ["CAPE"],
+            },
+        },
         "regimes": {},
         "fallback_regime": "TRANSITION",
     }
@@ -800,7 +806,7 @@ def test_evaluate_uses_real_regime_engine(
     regime_deployment_engine.evaluate.return_value = expected_decision
 
     market_data = {
-        "latest": {},
+        "latest": {"CAPE": 25},
         "dma50": {},
         "dma200": {},
     }
@@ -826,7 +832,34 @@ def test_evaluate_uses_real_regime_engine(
 
     regime_deployment_engine.evaluate.assert_called_once_with(
         {
-            "signals": {},
+            "signals": {
+                "cape": {
+                    "name": "cape",
+                    "status": "neutral",
+                    "input": "CAPE",
+                    "value": 25,
+                    "evidence": {
+                        "raw_inputs": {"value": 25},
+                        "calculated_values": {"status": "neutral"},
+                        "thresholds": {
+                            "expensive": 30,
+                            "neutral": 25,
+                            "cheap": 20,
+                        },
+                        "rule": (
+                            "Expensive when CAPE is >= 30; "
+                            "neutral when CAPE is >= 25; "
+                            "attractive when CAPE is >= 20; "
+                            "otherwise cheap."
+                        ),
+                        "why": (
+                            "CAPE is 25. Thresholds are expensive >= 30, "
+                            "neutral >= 25, and attractive >= 20; "
+                            "result is neutral."
+                        ),
+                    },
+                }
+            },
             "regime": "TRANSITION",
         },
         Decimal("100000"),

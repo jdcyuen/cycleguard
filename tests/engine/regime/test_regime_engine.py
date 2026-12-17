@@ -1,5 +1,7 @@
+
 from engine.regime.regime_engine import RegimeEngine
 from pathlib import Path
+import pytest
 import yaml
 
 class DummySignal:
@@ -21,7 +23,10 @@ class DummySignal:
 def test_regime_engine_builds_signals_from_config():
     config = {
         "signals": {
-            "trend": {},
+            "trend": {
+				"class_path": "engine.regime.signals.trend.TrendSignal",
+				"enabled": True,
+			},
         },
         "regimes": {},
         "fallback_regime": "TRANSITION",
@@ -36,7 +41,10 @@ def test_regime_engine_builds_signals_from_config():
 def test_regime_engine_evaluates_signals_and_classifies():
     config = {
         "signals": {
-            "trend": {},
+            "trend": {
+				"class_path": "engine.regime.signals.trend.TrendSignal",
+				"enabled": True,
+			},
         },
         "regimes": {
             "RISK_ON": {
@@ -89,19 +97,19 @@ def test_regime_engine_evaluates_all_configured_signals():
         {
             "current": 105,
             "dma50": {
-                "SPY": 100,
+                "^GSPC": 100,
                 "QQQ": 100,
                 "SMH": 100,
                 "JNK": 100,
                 "SHY": 100,
             },
             "dma200": {
-                "SPY": 100,
+                "^GSPC": 100,
             },
             "value": 15,
             "latest": {
                 "CAPE": 25,
-                "SPY": 105,
+                "^GSPC": 105,
                 "^VIX": 15,
                 "QQQ": 105,
                 "SMH": 105,
@@ -123,7 +131,10 @@ def test_regime_engine_evaluates_all_configured_signals():
 def test_regime_engine_preserves_signal_evidence():
     config = {
         "signals": {
-            "trend": {},
+            "trend": {
+				"class_path": "engine.regime.signals.trend.TrendSignal",
+				"enabled": True,
+			},
         },
         "regimes": {},
         "fallback_regime": "TRANSITION",
@@ -147,3 +158,156 @@ def test_regime_engine_preserves_signal_evidence():
     assert trend["evidence"]["calculated_values"]["dma200"] == 100
     assert "rule" in trend["evidence"]
     assert "why" in trend["evidence"]
+	
+
+def test_regime_engine_skips_disabled_signals():
+    """Disabled signals must not be instantiated or evaluated."""
+
+    config = {
+        "signals": {
+            "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
+                "enabled": True,
+            },
+            "breadth": {
+                "class_path": "engine.regime.signals.breadth.BreadthSignal",
+                "enabled": False,
+            },
+        },
+        "regimes": {},
+        "fallback_regime": "TRANSITION",
+    }
+
+    engine = RegimeEngine(config)
+
+    signal_names = [
+        signal.name
+        for signal in engine.aggregator.signals
+    ]
+
+    assert signal_names == ["trend"]
+
+
+def test_regime_engine_defaults_missing_enabled_to_true():
+    """Signals without an enabled property must remain enabled."""
+
+    config = {
+        "signals": {
+            "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
+            },
+        },
+        "regimes": {},
+        "fallback_regime": "TRANSITION",
+    }
+
+    engine = RegimeEngine(config)
+
+    assert len(engine.aggregator.signals) == 1
+    assert engine.aggregator.signals[0].name == "trend"
+
+
+def test_regime_engine_rejects_all_signals_disabled():
+    """Engine initialization must fail when no signals are enabled."""
+
+    config = {
+        "signals": {
+            "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
+                "enabled": False,
+            },
+            "breadth": {
+                "class_path": "engine.regime.signals.breadth.BreadthSignal",
+                "enabled": False,
+            },
+        },
+        "regimes": {},
+        "fallback_regime": "TRANSITION",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="at least one enabled market signal",
+    ):
+        RegimeEngine(config)
+
+
+def test_regime_engine_rejects_invalid_enabled_type():
+    """The enabled property must contain a YAML boolean."""
+
+    config = {
+        "signals": {
+            "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
+                "enabled": "yes",
+            },
+        },
+        "regimes": {},
+        "fallback_regime": "TRANSITION",
+    }
+
+    with pytest.raises(
+        TypeError,
+        match="must be a boolean",
+    ):
+        RegimeEngine(config)
+
+
+def test_regime_engine_rejects_regime_reference_to_disabled_signal():
+    """Regime conditions cannot depend on disabled signals."""
+
+    config = {
+        "signals": {
+            "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
+                "enabled": True,
+            },
+            "breadth": {
+                "class_path": "engine.regime.signals.breadth.BreadthSignal",
+                "enabled": False,
+            },
+        },
+        "regimes": {
+            "RISK_ON": {
+                "conditions": {
+                    "trend": "bullish",
+                    "breadth": "strong",
+                },
+            },
+        },
+        "fallback_regime": "TRANSITION",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="not configured and enabled",
+    ):
+        RegimeEngine(config)
+
+
+def test_regime_engine_rejects_undefined_regime_signal():
+    """Regime conditions cannot reference undefined signals."""
+
+    config = {
+        "signals": {
+            "trend": {
+                "class_path": "engine.regime.signals.trend.TrendSignal",
+                "enabled": True,
+            },
+        },
+        "regimes": {
+            "RISK_ON": {
+                "conditions": {
+                    "trend": "bullish",
+                    "breadth": "strong",
+                },
+            },
+        },
+        "fallback_regime": "TRANSITION",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="not configured and enabled",
+    ):
+        RegimeEngine(config)
