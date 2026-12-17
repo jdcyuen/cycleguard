@@ -1,8 +1,7 @@
 
 from engine.regime.regime_engine import RegimeEngine
-from pathlib import Path
+from config.config_manager import get_config
 import pytest
-import yaml
 
 class DummySignal:
     def __init__(self, name, status):
@@ -70,13 +69,13 @@ def test_regime_engine_evaluates_signals_and_classifies():
     assert result["regime"] == "RISK_ON"
 
 def test_regime_engine_works_with_regime_yaml():
-    project_root = Path(__file__).resolve().parents[3]
-    regime_path = project_root / "src" / "config" / "system" / "regime.yaml"
+    """
+    Verify RegimeEngine loads all registered signals using the complete
+    application configuration, including dedicated signal YAML files.
+    """
 
-    with open(regime_path, "r") as f:
-        config = yaml.safe_load(f)
-
-    regime_config = config["regime_system"]
+    config = get_config("dev")
+    regime_config = config["regime"]["regime_system"]
 
     engine = RegimeEngine(regime_config)
 
@@ -84,13 +83,14 @@ def test_regime_engine_works_with_regime_yaml():
     assert engine.classifier.fallback_regime == "TRANSITION"
 
 def test_regime_engine_evaluates_all_configured_signals():
-    project_root = Path(__file__).resolve().parents[3]
-    regime_path = project_root / "src" / "config" / "system" / "regime.yaml"
+    """
+    Verify all configured regime signals can be evaluated using the
+    merged application configuration.
+    """
 
-    with open(regime_path, "r") as f:
-        config = yaml.safe_load(f)
+    config = get_config("dev")
+    regime_config = config["regime"]["regime_system"]
 
-    regime_config = config["regime_system"]
     engine = RegimeEngine(regime_config)
 
     result = engine.evaluate(

@@ -1,0 +1,65 @@
+
+# =============================================================================
+# CycleGuard — Trend Signal Configuration
+# =============================================================================
+#
+# PURPOSE
+# -------
+# Defines the instruments, historical data requirements, and price-structure
+# analysis settings used by TrendSignal.
+#
+# Signal registration, class_path, and enabled remain in regime.yaml.
+# Price structure measures direction and the quality of the trend's progression. 
+# ADX measures trend strength. 
+# Persistence measures how consistently that direction has been maintained. 
+# Together, those three dimensions give CycleGuard a much more complete picture than moving averages alone.
+# 
+# 1. Break of Structure (BoS): Price breaks a confirmed swing high in an uptrend or swing low in a downtrend, indicating continuation or strengthening.
+# 2. Change of Character (CHoCH): Price breaks a meaningful swing level against the established direction, warning that the trend may be changing.
+# These events should influence the interpretation of the structure score, not automatically declare a new trend after one price move.
+# =============================================================================
+
+trend:
+
+  # ---------------------------------------------------------------------------
+  # DATA INPUTS
+  # ---------------------------------------------------------------------------
+
+  # Instrument used for all Trend calculations.
+  # ^GSPC represents the S&P 500 index and is our initial market trend proxy.
+  # Keeping this configurable allows us to switch to SPY later if needed.
+  inputs:
+    - "^GSPC"
+
+  # Historical daily data requested from the data provider.
+  # Two years provides sufficient history for moving averages and trend
+  # calculations while allowing room for additional indicators.
+  history_period: "2y"
+
+  # ---------------------------------------------------------------------------
+  # PRICE STRUCTURE ANALYSIS
+  #   
+  # Price structure is the pattern the market creates through its successive swing highs and swing lows.
+  # 
+  # Rather than simply asking whether the S&P 500 is above or below a moving average, price structure asks:
+  # 
+  # Is the market consistently making higher highs and higher lows, or lower highs and lower lows?
+  # ---------------------------------------------------------------------------
+
+  price_structure:
+
+    # Number of trading days on each side of a candidate pivot.
+    # A value of 2 means a five-trading-day pivot pattern.
+    pivot_days: 2
+
+    # Number of additional trading days required to confirm a pivot.
+    confirmation_days: 2
+
+    # Number of recent trading days examined when identifying price structure.
+    lookback_days: 60
+
+    # Minimum number of confirmed swing points required for structural analysis.
+    minimum_swing_points: 3
+
+    # Minimum percentage of directional consistency required for confirmation.
+    directional_consistency_threshold: 75

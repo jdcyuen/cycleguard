@@ -10,36 +10,12 @@ regime_system:
   # =========================
   signals:
 
+    # Trend signal registration.
+    # Signal-specific settings are maintained in signals/trend.yaml.
     trend:
       class_path: "engine.regime.signals.trend.TrendSignal"
       enabled: true
-
-      # S&P 500 Index is the broad-market reference for Trend analysis.
-      inputs:
-        - "^GSPC"
-
-      # Two years of daily observations provide sufficient history
-      # for moving averages, ADX, price structure, and persistence.
-      history_period: "2y"
-
-      # Price Structure Analysis identifies confirmed swing highs and lows.
-      price_structure:
-        # Two trading days on each side establish a five-day pivot.
-        pivot_days: 2
-
-        # Number of subsequent trading days required to confirm a pivot.
-        confirmation_days: 2
-
-        # Number of recent trading days used for swing analysis.
-        lookback_days: 60
-
-        # Minimum confirmed swing points required for analysis.
-        minimum_swing_points: 3
-
-        # Minimum percentage of successive swing movements
-        # that must support a direction for it to be considered established.
-        directional_consistency_threshold: 75
-
+  
     breadth:
       class_path: "engine.regime.signals.breadth.BreadthSignal"
       enabled: true
