@@ -601,7 +601,10 @@ def test_evaluate_passes_market_data_to_regime_engine(
         market_data=market_data,
     )
 
-    regime_engine.evaluate.assert_called_once_with(market_data)
+    regime_engine.evaluate.assert_called_once_with(
+        market_data,
+        context=None,
+    )
 
 def test_evaluate_passes_regime_and_capital_to_regime_deployment_engine(
     account,

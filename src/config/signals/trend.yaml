@@ -5,18 +5,25 @@
 #
 # PURPOSE
 # -------
+# CycleGuard measures Trend by analyzing three dimensions: Direction, Strength, and Persistence. The goal is to determine not just whether the S&P 500 is rising or falling, but how strong and durable that movement is.
+# 
+# The Trend signal uses the S&P 500 index (^GSPC) as its primary input.
+# 
 # Defines the instruments, historical data requirements, and price-structure
 # analysis settings used by TrendSignal.
 #
-# Signal registration, class_path, and enabled remain in regime.yaml.
-# Price structure measures direction and the quality of the trend's progression. 
-# ADX measures trend strength. 
-# Persistence measures how consistently that direction has been maintained. 
+#     - Price structure measures direction and the quality of the trend's progression. 
+#     - ADX measures trend strength. 
+#     - Persistence measures how consistently that direction has been maintained. 
 # Together, those three dimensions give CycleGuard a much more complete picture than moving averages alone.
 # 
-# 1. Break of Structure (BoS): Price breaks a confirmed swing high in an uptrend or swing low in a downtrend, indicating continuation or strengthening.
-# 2. Change of Character (CHoCH): Price breaks a meaningful swing level against the established direction, warning that the trend may be changing.
+# CycleGuard uses Break of Structure (BoS) and Change of Character (CHoCH) as confirmation and warning mechanisms within its Price Structure calculation. 
+# They help determine whether an existing trend is continuing or showing signs of reversal.
+#     1. Break of Structure (BoS): Price breaks a confirmed swing high in an uptrend or swing low in a downtrend, indicating continuation or strengthening.
+#     2. Change of Character (CHoCH): Price breaks a meaningful swing level against the established direction, warning that the trend may be changing.
 # These events should influence the interpretation of the structure score, not automatically declare a new trend after one price move.
+# 
+# Signal registration, class_path, and enabled remain in regime.yaml.
 # =============================================================================
 
 trend:
@@ -49,11 +56,11 @@ trend:
   price_structure:
 
     # Number of trading days on each side of a candidate pivot.
-    # A value of 2 means a five-trading-day pivot pattern.
-    pivot_days: 2
+    # Five days on each side creates an 11-trading-day pivot window.
+    pivot_days: 5
 
-    # Number of additional trading days required to confirm a pivot.
-    confirmation_days: 2
+    # Number of subsequent trading days required before a pivot is confirmed.
+    confirmation_days: 5
 
     # Number of recent trading days examined when identifying price structure.
     lookback_days: 60

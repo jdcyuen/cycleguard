@@ -1,7 +1,12 @@
 
-from engine.regime.regime_engine import RegimeEngine
-from config.config_manager import get_config
+from datetime import date
+
+import pandas as pd
 import pytest
+
+from config.config_manager import get_config
+from engine.regime.evaluation_context import EvaluationContext
+from engine.regime.regime_engine import RegimeEngine
 
 class DummySignal:
     def __init__(self, name, status):
@@ -57,12 +62,26 @@ def test_regime_engine_evaluates_signals_and_classifies():
 
     engine = RegimeEngine(config)
 
+    context = EvaluationContext(
+        as_of_date=date.today(),
+        calculation_cache_config={},
+    )
+
+    dates = pd.bdate_range(
+        end=date.today(),
+        periods=250,
+    )
+    prices = [100 + (i * 0.1) for i in range(250)]
+
     result = engine.evaluate(
         {
-            "current": 105,
-            "dma50": 100,
-            "dma200": 100,
-        }
+            "closes": pd.DataFrame(
+                {"SPY": prices},
+                index=dates,
+            ),
+            "ohlc": pd.DataFrame(),
+        },
+        context=context,
     )
 
     assert result["signals"]["trend"]["status"] == "bullish"
@@ -93,8 +112,24 @@ def test_regime_engine_evaluates_all_configured_signals():
 
     engine = RegimeEngine(regime_config)
 
+    dates = pd.bdate_range(
+        end=date.today(),
+        periods=250,
+    )
+    prices = [100 + (i * 0.1) for i in range(250)]
+
+    context = EvaluationContext(
+        as_of_date=date.today(),
+        calculation_cache_config=config["system"]["calculation_cache"],
+    )
+
     result = engine.evaluate(
         {
+            "closes": pd.DataFrame(
+                {"^GSPC": prices},
+                index=dates,
+            ),
+            "ohlc": pd.DataFrame(),
             "current": 105,
             "dma50": {
                 "^GSPC": 100,
@@ -116,7 +151,8 @@ def test_regime_engine_evaluates_all_configured_signals():
                 "JNK": 105,
                 "SHY": 100,
             },
-        }
+        },
+        context=context,
     )
 
     assert len(result["signals"]) == 6
@@ -142,20 +178,36 @@ def test_regime_engine_preserves_signal_evidence():
 
     engine = RegimeEngine(config)
 
+    dates = pd.bdate_range(
+        end=date.today(),
+        periods=250,
+    )
+
+    context = EvaluationContext(
+        as_of_date=date.today(),
+        calculation_cache_config={},
+    )
+
     result = engine.evaluate(
         {
+            "closes": pd.DataFrame(
+                {"SPY": ([100.0] * 249) + [105.0]},
+                index=dates,
+            ),
+            "ohlc": pd.DataFrame(),
             "current": 105,
             "dma50": 100,
             "dma200": 100,
-        }
+        },
+        context=context,
     )
 
     trend = result["signals"]["trend"]
 
     assert "evidence" in trend
     assert trend["evidence"]["raw_inputs"]["current"] == 105
-    assert trend["evidence"]["calculated_values"]["dma50"] == 100
-    assert trend["evidence"]["calculated_values"]["dma200"] == 100
+    assert trend["evidence"]["calculated_values"]["dma50"] == pytest.approx(100.1)
+    assert trend["evidence"]["calculated_values"]["dma200"] == pytest.approx(100.025)
     assert "rule" in trend["evidence"]
     assert "why" in trend["evidence"]
 	

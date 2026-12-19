@@ -1,62 +1,117 @@
 
+from datetime import date
+
 import pytest
 import pandas as pd
-from engine.regime.signals.trend import TrendSignal
 
+from engine.regime.signals.trend import TrendSignal
+from engine.regime.evaluation_context import EvaluationContext
+
+
+def make_evaluation_context() -> EvaluationContext:
+    """Create an independent evaluation context for TrendSignal tests."""
+    return EvaluationContext(
+        as_of_date=date(2026, 12, 18),
+        calculation_cache_config={
+            "enabled": True,
+            "default_ttl_seconds": 1800,
+            "calculations": {
+                "sma": {
+                    "ttl_seconds": 1800,
+                },
+            },
+        },
+    )
+
+
+def make_trend_data(
+    proxy: str = "SPY",
+    current: float = 105.0,
+) -> dict:
+    """
+    Create 250 trading days of closing prices.
+
+    The first 249 observations are 100.0. The final observation
+    is the supplied current price.
+    """
+    dates = pd.bdate_range(
+        end="2026-12-18",
+        periods=250,
+    )
+
+    prices = [100.0] * 249 + [current]
+
+    return {
+        "closes": pd.DataFrame(
+            {proxy: prices},
+            index=dates,
+        ),
+        "ohlc": pd.DataFrame(),
+    }
 
 def test_trend_signal_bullish():
     signal = TrendSignal()
+    data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
-        {
-            "current": 105,
-            "dma50": 100,
-            "dma200": 100,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     assert result["status"] == "bullish"
+    assert result["value"] == 105.0
 
 
 def test_trend_signal_neutral():
     signal = TrendSignal()
+    data = make_trend_data(current=100.0)
 
     result = signal.evaluate(
-        {
-            "current": 100,
-            "dma50": 100,
-            "dma200": 100,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     assert result["status"] == "neutral"
+    assert result["value"] == 100.0
 
 
 def test_trend_signal_bearish():
     signal = TrendSignal()
+    data = make_trend_data(current=95.0)
 
     result = signal.evaluate(
-        {
-            "current": 95,
-            "dma50": 100,
-            "dma200": 100,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     assert result["status"] == "bearish"
+    assert result["value"] == 95.0
 
 def test_trend_signal_neutral_between_moving_averages():
     signal = TrendSignal()
 
+    dates = pd.bdate_range(
+        end="2026-12-18",
+        periods=250,
+    )
+    prices = [100.0] * 150 + [110.0] * 99 + [105.0]
+
+    data = {
+        "closes": pd.DataFrame(
+            {"SPY": prices},
+            index=dates,
+        ),
+        "ohlc": pd.DataFrame(),
+    }
+
     result = signal.evaluate(
-        {
-            "current": 105,
-            "dma50": 110,
-            "dma200": 100,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
-    assert result["status"] == "neutral"   
+    assert result["status"] == "neutral"
+    assert result["dma50"] == pytest.approx(109.9)
+    assert result["dma200"] == pytest.approx(104.975) 
 
 def test_trend_signal_uses_configured_proxy():
     signal = TrendSignal(
@@ -67,12 +122,14 @@ def test_trend_signal_uses_configured_proxy():
 
     assert signal.name == "trend"
 
+    data = make_trend_data(
+        proxy="VTI",
+        current=105.0,
+    )
+
     result = signal.evaluate(
-        {
-            "current": 105,
-            "dma50": 100,
-            "dma200": 100,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     assert result["proxy"] == "VTI"
@@ -80,82 +137,76 @@ def test_trend_signal_uses_configured_proxy():
 
 def test_trend_signal_returns_explainable_evidence():
     signal = TrendSignal()
+    data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
-        {
-            "current": 105,
-            "dma50": 100,
-            "dma200": 100,
-        }
-    )
-
-    assert "evidence" in result
-    assert result["evidence"]["raw_inputs"]["current"] == 105
-    assert result["evidence"]["calculated_values"]["dma50"] == 100
-    assert result["evidence"]["calculated_values"]["dma200"] == 100
-    assert "rule" in result["evidence"]
-    assert "why" in result["evidence"]
-
-def test_trend_signal_evidence_shows_comparison_result():
-    signal = TrendSignal(
-        {
-            "inputs": ["SPY"],
-        }
-    )
-
-    result = signal.evaluate(
-        {
-            "current": 105,
-            "dma50": 100,
-            "dma200": 102,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     evidence = result["evidence"]
 
-    assert evidence["comparison"]["proxy"] == "SPY"
-    assert evidence["comparison"]["current"] == 105
-    assert evidence["comparison"]["sma50"] == 100
-    assert evidence["comparison"]["sma200"] == 102
-    assert evidence["comparison"]["status"] == "BULLISH"
+    assert evidence["raw_inputs"]["current"] == 105.0
+    assert evidence["calculated_values"]["dma50"] == pytest.approx(100.1)
+    assert evidence["calculated_values"]["dma200"] == pytest.approx(100.025)
+    assert "rule" in evidence
+    assert "why" in evidence
+
+def test_trend_signal_evidence_shows_comparison_result():
+    signal = TrendSignal()
+    data = make_trend_data(current=105.0)
+
+    result = signal.evaluate(
+        data,
+        context=make_evaluation_context(),
+    )
+
+    comparison = result["evidence"]["comparison"]
+
+    assert comparison["proxy"] == "SPY"
+    assert comparison["current"] == 105.0
+    assert comparison["sma50"] == pytest.approx(100.1)
+    assert comparison["sma200"] == pytest.approx(100.025)
+    assert comparison["status"] == "BULLISH"
 
 def test_trend_signal_why_explains_status():
     signal = TrendSignal()
+    data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
-        {
-            "current": 105,
-            "dma50": 100,
-            "dma200": 102,
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     why = result["evidence"]["why"]
 
     assert "SPY current price is 105" in why
-    assert "50-day SMA is 100" in why
-    assert "200-day SMA is 102" in why
+    assert "50-day SMA is 100.1" in why
+    assert "200-day SMA is 100.025" in why
     assert "price is bullish" in why
 	
-def test_trend_signal_uses_normalized_engine_input():
+def test_trend_signal_uses_closing_price_history():
     signal = TrendSignal(
         {
             "inputs": ["^GSPC"],
         }
     )
 
+    data = make_trend_data(
+        proxy="^GSPC",
+        current=6000.0,
+    )
+
     result = signal.evaluate(
-        {
-            "latest": {"^GSPC": 6000},
-            "dma50": {"^GSPC": 5900},
-            "dma200": {"^GSPC": 5700},
-            "ohlc": pd.DataFrame(),
-        }
+        data,
+        context=make_evaluation_context(),
     )
 
     assert result["proxy"] == "^GSPC"
-    assert result["value"] == 6000
+    assert result["value"] == 6000.0
     assert result["status"] == "bullish"
+    assert result["dma50"] == pytest.approx(218.0)
+    assert result["dma200"] == pytest.approx(129.5)
 	
 def test_trend_signal_identifies_pivot_high():
     signal = TrendSignal({
@@ -168,13 +219,18 @@ def test_trend_signal_identifies_pivot_high():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 110, 106, 104, 102, 101],
-            "low":  [95,  97,  99,  98,  96,  95,  94],
+            "high":  [100, 103, 110, 106, 104, 102, 101],
+            "low":   [95,  97,  99,  98,  96,  95,  94],
+            "close": [98,  101, 108, 104, 102, 100,  99],
         },
         index=pd.date_range("2026-01-01", periods=7),
     )
 
-    result = signal._identify_pivots(ohlc)
+	# Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert len(result["swing_highs"]) == 1
     assert result["swing_highs"][0]["price"] == 110
@@ -192,13 +248,18 @@ def test_trend_signal_identifies_pivot_low():
 
     ohlc = pd.DataFrame(
         {
-            "high": [105, 103, 101, 102, 104, 106, 107],
-            "low":  [100,  97,  90,  93,  95,  97,  98],
+            "high":  [105, 103, 101, 102, 104, 106, 107],
+            "low":   [100,  97,  90,  93,  95,  97,  98],
+            "close": [103, 100,  92,  99, 101, 103, 104],
         },
         index=pd.date_range("2026-01-01", periods=7),
     )
 
-    result = signal._identify_pivots(ohlc)
+    # Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert len(result["swing_lows"]) == 1
     assert result["swing_lows"][0]["price"] == 90
@@ -216,13 +277,18 @@ def test_trend_signal_requires_two_subsequent_days_for_confirmation():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 110, 106],
-            "low":  [95,  97,  99,  98],
+            "high":  [100, 103, 110, 106],
+            "low":   [95,  97,  99,  98],
+            "close": [98, 101, 108, 104],
         },
         index=pd.date_range("2026-01-01", periods=4),
     )
 
-    result = signal._identify_pivots(ohlc)
+	# Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert result["swing_highs"] == []
 	
@@ -238,13 +304,18 @@ def test_trend_signal_excludes_unconfirmed_pivot_at_end():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 106, 108, 115],
-            "low":  [95,  97,  99, 101, 105],
+            "high":  [100, 103, 106, 108, 115],
+            "low":   [95,  97,  99, 101, 105],
+            "close": [98, 101, 104, 106, 113],
         },
         index=pd.date_range("2026-01-01", periods=5),
     )
 
-    result = signal._identify_pivots(ohlc)
+    # Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert result["swing_highs"] == []
     assert result["swing_lows"] == []
@@ -261,13 +332,18 @@ def test_trend_signal_returns_empty_pivots_with_insufficient_history():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 110],
-            "low":  [95,  97,  90],
+            "high":  [100, 103, 110],
+            "low":   [95,  97,  90],
+            "close": [98, 101, 108],
         },
         index=pd.date_range("2026-01-01", periods=3),
     )
 
-    result = signal._identify_pivots(ohlc)
+    # Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert result == {
         "swing_highs": [],
@@ -290,7 +366,11 @@ def test_trend_signal_returns_empty_pivots_when_ohlc_columns_are_missing():
         index=pd.date_range("2026-01-01", periods=7),
     )
 
-    result = signal._identify_pivots(ohlc)
+    # Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert result == {
         "swing_highs": [],
@@ -308,7 +388,11 @@ def test_trend_signal_returns_empty_pivots_for_empty_ohlc():
 
     ohlc = pd.DataFrame(columns=["high", "low"])
 
-    result = signal._identify_pivots(ohlc)
+	# Exercise pivot identification through the calculation service.
+    result = make_evaluation_context().calculation_service.calculate_pivots(
+		ohlc=ohlc,
+		price_structure_config=signal.price_structure_config,
+	)
 
     assert result == {
         "swing_highs": [],
@@ -326,14 +410,18 @@ def test_trend_signal_rejects_invalid_pivot_days():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 110, 106, 104, 102, 101],
-            "low":  [95,  97,  99,  98,  96,  95,  94],
+            "high":  [100, 103, 110, 106, 104, 102, 101],
+            "low":   [95,  97,  99,  98,  96,  95,  94],
+            "close": [98,  101, 108, 104, 102, 100,  99],
         },
         index=pd.date_range("2026-01-01", periods=7),
     )
 
     with pytest.raises(ValueError, match="pivot_days"):
-        signal._identify_pivots(ohlc)
+        make_evaluation_context().calculation_service.calculate_pivots(
+			ohlc=ohlc,
+			price_structure_config=signal.price_structure_config,
+		)
 		
 def test_trend_signal_rejects_invalid_confirmation_days():
     signal = TrendSignal({
@@ -346,14 +434,18 @@ def test_trend_signal_rejects_invalid_confirmation_days():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 110, 106, 104, 102, 101],
-            "low":  [95,  97,  99,  98,  96,  95,  94],
+            "high":  [100, 103, 110, 106, 104, 102, 101],
+            "low":   [95,  97,  99,  98,  96,  95,  94],
+            "close": [98,  101, 108, 104, 102, 100,  99],
         },
         index=pd.date_range("2026-01-01", periods=7),
     )
 
     with pytest.raises(ValueError, match="confirmation_days"):
-        signal._identify_pivots(ohlc)
+        make_evaluation_context().calculation_service.calculate_pivots(
+			ohlc=ohlc,
+			price_structure_config=signal.price_structure_config,
+		)
 		
 def test_trend_signal_rejects_invalid_lookback_days():
     signal = TrendSignal({
@@ -366,14 +458,18 @@ def test_trend_signal_rejects_invalid_lookback_days():
 
     ohlc = pd.DataFrame(
         {
-            "high": [100, 103, 110, 106, 104, 102, 101],
-            "low":  [95,  97,  99,  98,  96,  95,  94],
+            "high":  [100, 103, 110, 106, 104, 102, 101],
+            "low":   [95,  97,  99,  98,  96,  95,  94],
+            "close": [98,  101, 108, 104, 102, 100,  99],
         },
         index=pd.date_range("2026-01-01", periods=7),
     )
 
     with pytest.raises(ValueError, match="lookback_days"):
-        signal._identify_pivots(ohlc)
+        make_evaluation_context().calculation_service.calculate_pivots(
+			ohlc=ohlc,
+			price_structure_config=signal.price_structure_config,
+		)
 		
 def test_trend_signal_accepts_sufficient_swing_points():
     signal = TrendSignal({
@@ -395,7 +491,10 @@ def test_trend_signal_accepts_sufficient_swing_points():
         ],
     }
 
-    assert signal._has_sufficient_swing_points(pivots) is True
+    assert make_evaluation_context().calculation_service.has_sufficient_swing_points(
+        pivots=pivots,
+        price_structure_config=signal.price_structure_config,
+    ) is True
 	
 def test_trend_signal_rejects_insufficient_swing_lows():
     signal = TrendSignal({
@@ -416,7 +515,10 @@ def test_trend_signal_rejects_insufficient_swing_lows():
         ],
     }
 
-    assert signal._has_sufficient_swing_points(pivots) is False	
+    assert make_evaluation_context().calculation_service.has_sufficient_swing_points(
+        pivots=pivots,
+        price_structure_config=signal.price_structure_config,
+    ) is False
 	
 def test_trend_signal_rejects_insufficient_swing_highs():
     signal = TrendSignal({
@@ -437,7 +539,10 @@ def test_trend_signal_rejects_insufficient_swing_highs():
         ],
     }
 
-    assert signal._has_sufficient_swing_points(pivots) is False	
+    assert make_evaluation_context().calculation_service.has_sufficient_swing_points(
+        pivots=pivots,
+        price_structure_config=signal.price_structure_config,
+    ) is False	
 	
 def test_trend_signal_rejects_invalid_minimum_swing_points():
     signal = TrendSignal({
@@ -452,7 +557,10 @@ def test_trend_signal_rejects_invalid_minimum_swing_points():
     }
 
     with pytest.raises(ValueError, match="minimum_swing_points"):
-        signal._has_sufficient_swing_points(pivots)
+        make_evaluation_context().calculation_service.has_sufficient_swing_points(
+            pivots=pivots,
+            price_structure_config=signal.price_structure_config,
+        )
 		
 def test_trend_signal_identifies_rising_swing_highs():
     signal = TrendSignal()
@@ -463,7 +571,10 @@ def test_trend_signal_identifies_rising_swing_highs():
         {"date": "2026-01-09", "price": 120.0},
     ]
 
-    result = signal._analyze_swing_direction(swing_points)
+    result = make_evaluation_context().calculation_service.analyze_swing_direction(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "direction": "rising",
@@ -481,7 +592,10 @@ def test_trend_signal_identifies_falling_swing_lows():
         {"date": "2026-01-09", "price": 100.0},
     ]
 
-    result = signal._analyze_swing_direction(swing_points)
+    result = make_evaluation_context().calculation_service.analyze_swing_direction(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "direction": "falling",
@@ -499,7 +613,10 @@ def test_trend_signal_identifies_mixed_swing_direction():
         {"date": "2026-01-09", "price": 112.0},
     ]
 
-    result = signal._analyze_swing_direction(swing_points)
+    result = make_evaluation_context().calculation_service.analyze_swing_direction(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "direction": "mixed",
@@ -517,7 +634,10 @@ def test_trend_signal_treats_unchanged_swing_prices_as_mixed():
         {"date": "2026-01-09", "price": 115.0},
     ]
 
-    result = signal._analyze_swing_direction(swing_points)
+    result = make_evaluation_context().calculation_service.analyze_swing_direction(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "direction": "mixed",
@@ -542,9 +662,10 @@ def test_trend_signal_classifies_rising_highs_and_lows_as_bullish():
         {"price": 99.0},
         {"price": 101.0},
     ]
-    result = signal._classify_price_structure(
-        swing_highs,
-        swing_lows,
+    result = make_evaluation_context().calculation_service.classify_price_structure(
+        swing_high_points=swing_highs,
+        swing_low_points=swing_lows,
+        price_structure_config=signal.price_structure_config,
     )
 
     assert result == "bullish"
@@ -566,9 +687,10 @@ def test_trend_signal_classifies_falling_highs_and_lows_as_bearish():
         {"price": 95.0},
     ]
 
-    result = signal._classify_price_structure(
-        swing_highs,
-        swing_lows,
+    result = make_evaluation_context().calculation_service.classify_price_structure(
+        swing_high_points=swing_highs,
+        swing_low_points=swing_lows,
+        price_structure_config=signal.price_structure_config,
     )
 
     assert result == "bearish"
@@ -590,9 +712,10 @@ def test_trend_signal_classifies_unchanged_highs_and_lows_as_neutral():
         {"price": 95.0},
     ]
 
-    result = signal._classify_price_structure(
-        swing_highs,
-        swing_lows,
+    result = make_evaluation_context().calculation_service.classify_price_structure(
+        swing_high_points=swing_highs,
+        swing_low_points=swing_lows,
+        price_structure_config=signal.price_structure_config,
     )
 
     assert result == "neutral"
@@ -614,9 +737,10 @@ def test_trend_signal_classifies_conflicting_highs_and_lows_as_mixed():
         {"price": 95.0},
     ]
 
-    result = signal._classify_price_structure(
-        swing_highs,
-        swing_lows,
+    result = make_evaluation_context().calculation_service.classify_price_structure(
+        swing_high_points=swing_highs,
+        swing_low_points=swing_lows,
+        price_structure_config=signal.price_structure_config,
     )
 
     assert result == "mixed"
@@ -637,9 +761,10 @@ def test_trend_signal_classifies_mixed_swing_highs_as_mixed():
         {"price": 99.0},
         {"price": 101.0},
     ]
-    result = signal._classify_price_structure(
-        swing_highs,
-        swing_lows,
+    result = make_evaluation_context().calculation_service.classify_price_structure(
+        swing_high_points=swing_highs,
+        swing_low_points=swing_lows,
+        price_structure_config=signal.price_structure_config,
     )
 
     assert result == "mixed"
@@ -655,7 +780,10 @@ def test_trend_signal_calculates_75_percent_rising_consistency():
         {"date": "2026-01-17", "price": 120.0},
     ]
 
-    result = signal._calculate_directional_consistency(swing_points)
+    result = make_evaluation_context().calculation_service.calculate_directional_consistency(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "rising_pct": 75.0,
@@ -673,7 +801,10 @@ def test_trend_signal_calculates_75_percent_falling_consistency():
         {"date": "2026-01-17", "price": 100.0},
     ]
 
-    result = signal._calculate_directional_consistency(swing_points)
+    result = make_evaluation_context().calculation_service.calculate_directional_consistency(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "rising_pct": 25.0,
@@ -691,7 +822,10 @@ def test_trend_signal_calculates_equal_directional_consistency():
         {"date": "2026-01-17", "price": 110.0},
     ]
 
-    result = signal._calculate_directional_consistency(swing_points)
+    result = make_evaluation_context().calculation_service.calculate_directional_consistency(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "rising_pct": 50.0,
@@ -705,7 +839,10 @@ def test_trend_signal_returns_none_consistency_with_insufficient_points():
         {"date": "2026-01-01", "price": 100.0},
     ]
 
-    result = signal._calculate_directional_consistency(swing_points)
+    result = make_evaluation_context().calculation_service.calculate_directional_consistency(
+        swing_points=swing_points,
+        price_structure_config=signal.price_structure_config,
+    )
 
     assert result == {
         "rising_pct": None,
@@ -728,7 +865,12 @@ def test_classify_directional_consistency_at_rising_threshold():
     ]
 
     assert (
-        signal._classify_directional_consistency(swing_points)
+        make_evaluation_context().calculation_service.classify_directional_consistency(
+            swing_points,
+            price_structure_config={
+                "directional_consistency_threshold": 75,
+            },
+        )
         == "rising"
     )
 	
@@ -747,7 +889,12 @@ def test_classify_directional_consistency_at_falling_threshold():
         {"price": 101.0},
     ]
     assert (
-        signal._classify_directional_consistency(swing_points)
+        make_evaluation_context().calculation_service.classify_directional_consistency(
+            swing_points,
+            price_structure_config={
+                "directional_consistency_threshold": 75,
+            },
+        )
         == "falling"
     )
 	
@@ -767,7 +914,12 @@ def test_classify_directional_consistency_below_threshold():
     ]
 
     assert (
-        signal._classify_directional_consistency(swing_points)
+        make_evaluation_context().calculation_service.classify_directional_consistency(
+            swing_points,
+            price_structure_config={
+                "directional_consistency_threshold": 75,
+            },
+        )
         == "mixed"
     )
 	
@@ -793,7 +945,12 @@ def test_classify_directional_consistency_just_below_threshold():
         swing_points.append({"price": next_price})
 
     assert (
-        signal._classify_directional_consistency(swing_points)
+        make_evaluation_context().calculation_service.classify_directional_consistency(
+            swing_points,
+            price_structure_config={
+                "directional_consistency_threshold": 75,
+            },
+        )
         == "mixed"
     )	
 	
@@ -809,14 +966,19 @@ def test_classify_directional_consistency_with_insufficient_data():
     ]
 
     assert (
-        signal._classify_directional_consistency(swing_points)
+        make_evaluation_context().calculation_service.classify_directional_consistency(
+            swing_points,
+            price_structure_config={
+                "directional_consistency_threshold": 75,
+            },
+        )
         == "insufficient_data"
     )
 	
 def test_calculate_swing_magnitude_very_small():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 100.3},
         {"price": 100.6},
@@ -828,9 +990,9 @@ def test_calculate_swing_magnitude_very_small():
 
 
 def test_calculate_swing_magnitude_small():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 101.0},
         {"price": 102.0},
@@ -841,9 +1003,9 @@ def test_calculate_swing_magnitude_small():
 
 
 def test_calculate_swing_magnitude_moderate():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 102.0},
         {"price": 104.0},
@@ -854,9 +1016,9 @@ def test_calculate_swing_magnitude_moderate():
 
 
 def test_calculate_swing_magnitude_large():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 104.0},
         {"price": 108.0},
@@ -867,9 +1029,9 @@ def test_calculate_swing_magnitude_large():
 
 
 def test_calculate_swing_magnitude_very_large():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 106.0},
         {"price": 112.0},
@@ -880,9 +1042,9 @@ def test_calculate_swing_magnitude_very_large():
 
 
 def test_calculate_swing_magnitude_with_insufficient_data():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
     ])
 
@@ -894,9 +1056,9 @@ def test_calculate_swing_magnitude_with_insufficient_data():
 
 
 def test_calculate_swing_magnitude_uses_absolute_changes():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 98.0},
         {"price": 100.0},
@@ -907,18 +1069,18 @@ def test_calculate_swing_magnitude_uses_absolute_changes():
 
 
 def test_calculate_swing_magnitude_rejects_zero_price():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
     with pytest.raises(ValueError, match="positive numeric"):
-        signal._calculate_swing_magnitude([
+        calculation_service.calculate_swing_magnitude([
             {"price": 100.0},
             {"price": 0.0},
         ])
 		
 def test_calculate_swing_magnitude_at_0_5_percent():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 100.5},
     ])
@@ -928,9 +1090,9 @@ def test_calculate_swing_magnitude_at_0_5_percent():
 
 
 def test_calculate_swing_magnitude_at_1_5_percent():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 101.5},
     ])
@@ -940,9 +1102,9 @@ def test_calculate_swing_magnitude_at_1_5_percent():
 
 
 def test_calculate_swing_magnitude_at_3_percent():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 103.0},
     ])
@@ -952,9 +1114,9 @@ def test_calculate_swing_magnitude_at_3_percent():
 
 
 def test_calculate_swing_magnitude_at_5_percent():
-    signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_swing_magnitude([
+    result = calculation_service.calculate_swing_magnitude([
         {"price": 100.0},
         {"price": 105.0},
     ])
@@ -1161,19 +1323,22 @@ def test_evaluate_returns_equal_weighted_price_structure_score(monkeypatch):
         ],
     }
 
+    # Use the evaluation's calculation service as the pivot
+    # calculation boundary, returning the controlled test pivots.
+    context = make_evaluation_context()
+
     monkeypatch.setattr(
-        signal,
-        "_identify_pivots",
-        lambda ohlc: pivots,
+        context.calculation_service,
+        "calculate_pivots",
+        lambda ohlc, price_structure_config=None: pivots,
     )
 
-    result = signal.evaluate({
-        "latest": {"SPY": 600.0},
-        "dma50": {"SPY": 590.0},
-        "dma200": {"SPY": 580.0},
-        "ohlc": pd.DataFrame(),
-    })
+    data = make_trend_data(current=600.0)
 
+    result = signal.evaluate(
+        data,
+        context=context,
+    )
     price_structure = result["price_structure"]
 
     assert price_structure["status"] == "bullish"
@@ -1207,18 +1372,22 @@ def test_evaluate_returns_no_price_structure_score_for_conflicting_swings(
         ],
     }
 
+    # Mock the shared calculation service so this test controls
+    # the swing points used by price-structure analysis.
+    context = make_evaluation_context()
+
     monkeypatch.setattr(
-        signal,
-        "_identify_pivots",
-        lambda ohlc: pivots,
+        context.calculation_service,
+        "calculate_pivots",
+        lambda ohlc, price_structure_config=None: pivots,
     )
 
-    result = signal.evaluate({
-        "latest": {"SPY": 600.0},
-        "dma50": {"SPY": 590.0},
-        "dma200": {"SPY": 580.0},
-        "ohlc": pd.DataFrame(),
-    })
+    data = make_trend_data(current=600.0)
+
+    result = signal.evaluate(
+        data,
+        context=context,
+    )
 
     price_structure = result["price_structure"]
 
@@ -1247,18 +1416,22 @@ def test_evaluate_returns_no_price_structure_score_with_insufficient_swings(
         ],
     }
 
+    # Use the evaluation-scoped calculation service as the pivot
+    # calculation boundary, returning controlled test pivots.
+    context = make_evaluation_context()
+
     monkeypatch.setattr(
-        signal,
-        "_identify_pivots",
-        lambda ohlc: pivots,
+        context.calculation_service,
+        "calculate_pivots",
+        lambda ohlc, price_structure_config=None: pivots,
     )
 
-    result = signal.evaluate({
-        "latest": {"SPY": 600.0},
-        "dma50": {"SPY": 590.0},
-        "dma200": {"SPY": 580.0},
-        "ohlc": pd.DataFrame(),
-    })
+    data = make_trend_data(current=600.0)
+
+    result = signal.evaluate(
+        data,
+        context=context,
+    )
 
     price_structure = result["price_structure"]
 

@@ -3691,6 +3691,7 @@ Command Line Arguments
 To access the database via the command line:
 
     psql -h localhost -p 5432 -U postgres -d cycleguard
+	Password: When prompted, enter Nokia*90
 
 means "connect to the PostgreSQL database named cycleguard running on this computer, on port 5432, using the PostgreSQL user postgres."
 
@@ -3737,8 +3738,9 @@ To access the database via psql, you need to use the -U flag to specify the user
 Use pg_dump with the --schema-only option. This exports the complete database structure—tables, columns, constraints, indexes, sequences, views, functions, etc.—without exporting the actual table data.
 
 ```
-
+From a windows command prompt:
     pg_dump -h localhost -p 5433 -U cycleguard_user -d cycleguard --schema-only --file=E:\CycleGuard\src\database\cycleguard_schema.sql
+	Password: enter Wilhelmina1364Rise
 
 ```
 
@@ -3849,14 +3851,16 @@ For a full CycleGuard reset
 
 If you want to completely reload positions and transactions from scratch:
 
-    TRUNCATE TABLE
-        cycleguard.positions,
-        cycleguard.transactions,
-        cycleguard.snapshots,
-        cycleguard.import_history,
-        cycleguard.accounts,
-        cycleguard.securities
-    RESTART IDENTITY CASCADE;
+TRUNCATE TABLE
+    cycleguard.positions,
+    cycleguard.transactions,
+    cycleguard.snapshots,
+    cycleguard.import_history,
+    cycleguard.accounts,
+    cycleguard.securities,
+    cycleguard.deployment_decision_snapshot,
+    cycleguard.deployment_decision
+RESTART IDENTITY CASCADE;
 
 This keeps your tables, indexes, constraints, accounts, and securities intact, while removing all imported data.
 
@@ -3870,6 +3874,14 @@ Add unique constraint:
     );
 
 This guarantees the database cannot contain duplicate snapshots.
+
+
+Adding the last_price column to the positions table:
+
+ALTER TABLE cycleguard.positions
+ADD COLUMN IF NOT EXISTS last_price NUMERIC(18, 4);
+
+
 
 ---
 

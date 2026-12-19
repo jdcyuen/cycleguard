@@ -1,0 +1,35 @@
+# =============================================================================
+# CycleGuard — Market Breadth Signal Configuration
+# =============================================================================
+#
+# PURPOSE
+# -------
+# Measures how broadly the S&P 500 market participates in its overall trend.
+# Breadth helps distinguish a market advance supported by many sectors from
+# one driven by only a small number of sectors.
+#
+breadth:
+  # Sector ETF proxies used to represent the 11 S&P 500 sectors.
+  # A sector passes when its latest value is above its 50-day SMA.
+  inputs:
+    - XLC   # Communication Services
+    - XLY   # Consumer Discretionary
+    - XLP   # Consumer Staples
+    - XLE   # Energy
+    - XLF   # Financials
+    - XLV   # Health Care
+    - XLI   # Industrials
+    - XLB   # Materials
+    - XLRE  # Real Estate
+    - XLK   # Information Technology
+    - XLU   # Utilities
+
+  # Measures the percentage of configured sector ETFs trading above
+  # their 50-day simple moving average.
+  method: percent_above_sma
+
+  # Classification thresholds for the percentage above the 50-day SMA.
+  thresholds:
+    strong: 65   # Above 65% indicates broad market participation.
+    neutral: 50  # Reference midpoint for evaluating market participation.
+    weak: 35     # Below 35% indicates weak market participation.

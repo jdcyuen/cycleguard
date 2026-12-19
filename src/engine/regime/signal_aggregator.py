@@ -1,4 +1,9 @@
-from typing import Iterable
+from __future__ import annotations
+
+from typing import Iterable, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from engine.regime.evaluation_context import EvaluationContext
 
 from .signals.base import MarketSignal
 
@@ -14,7 +19,11 @@ class SignalAggregator:
     def __init__(self, signals: Iterable[MarketSignal]):
         self.signals = list(signals)
 
-    def evaluate(self, data: dict) -> dict:
+    def evaluate(
+        self,
+        data: dict,
+        context: EvaluationContext | None = None,
+    ) -> dict:
         """
         Evaluate all configured signals.
 
@@ -24,6 +33,9 @@ class SignalAggregator:
         results = {}
 
         for signal in self.signals:
-            results[signal.name] = signal.evaluate(data)
+            results[signal.name] = signal.evaluate(
+                data,
+                context=context,
+            )
 
         return results

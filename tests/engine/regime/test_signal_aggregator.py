@@ -11,7 +11,7 @@ class DummySignal(MarketSignal):
     def name(self):
         return self._name
 
-    def evaluate(self, data):
+    def evaluate(self, data, context=None):
         return {
             "name": self.name,
             "status": self.status,
@@ -57,7 +57,7 @@ def test_aggregator_passes_data_to_signal():
         def name(self):
             return "capture"
 
-        def evaluate(self, data):
+        def evaluate(self, data, context=None):
             return {
                 "received": data,
             }
@@ -69,3 +69,26 @@ def test_aggregator_passes_data_to_signal():
     result = aggregator.evaluate(market_data)
 
     assert result["capture"]["received"] is market_data
+
+
+def test_aggregator_passes_evaluation_context_to_signal():
+    class ContextCaptureSignal(MarketSignal):
+        def __init__(self):
+            self.received_context = None
+
+        @property
+        def name(self):
+            return "context_capture"
+
+        def evaluate(self, data, context=None):
+            self.received_context = context
+            return {"received_context": context}
+
+    signal = ContextCaptureSignal()
+    context = object()
+
+    aggregator = SignalAggregator([signal])
+    result = aggregator.evaluate({}, context=context)
+
+    assert signal.received_context is context
+    assert result["context_capture"]["received_context"] is context

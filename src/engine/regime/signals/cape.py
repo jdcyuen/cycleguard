@@ -12,7 +12,7 @@ class CapeSignal(MarketSignal):
     def name(self) -> str:
         return "cape"
 
-    def evaluate(self, data):
+    def evaluate(self, data, context=None):
         if len(self.inputs) != 1:
             return {
                 "name": self.name,

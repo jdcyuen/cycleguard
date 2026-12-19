@@ -21,7 +21,7 @@ class VolatilitySignal(MarketSignal):
     def name(self) -> str:
         return "volatility"
 
-    def evaluate(self, data: dict) -> dict:
+    def evaluate(self, data: dict, context=None) -> dict:
         latest = data.get("latest", {})
 
         if latest:

@@ -1,0 +1,20 @@
+# Shared calculation cache settings.
+# Each market evaluation owns an independent cache.
+# Expiration causes recalculation from the same market-data snapshot,
+# never another market-data download.
+
+enabled: true
+
+# Default cache lifetime in seconds (1800 = 30 minutes).
+default_ttl_seconds: 1800
+
+# Calculation-specific lifetimes override the default.
+calculations:
+  sma:
+    ttl_seconds: 1800
+
+  adx:
+    ttl_seconds: 1800
+
+  historical_returns:
+    ttl_seconds: 3600

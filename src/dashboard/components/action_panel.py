@@ -34,6 +34,7 @@ def render_action_panel(
     phase_data,
     deployment_orchestration_service,
     market_regime_data,
+    evaluation_context=None,
 ):
     # -------------------------
     # PANEL STYLING & CONTAINER
@@ -60,6 +61,7 @@ def render_action_panel(
             crash_decision = deployment_orchestration_service.evaluate(
                 snapshot_id=None,
                 market_data=market_regime_data,
+                context=evaluation_context,
             )
         except ValueError as exc:
             st.error(f"Deployment recommendation unavailable: {exc}")

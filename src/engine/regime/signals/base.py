@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 
 """
 ================================================================================
@@ -45,7 +47,10 @@ The base class does not suppress implementation errors.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from engine.regime.evaluation_context import EvaluationContext
 
 
 class MarketSignal(ABC):
@@ -71,6 +76,7 @@ class MarketSignal(ABC):
     def evaluate(
         self,
         data: dict[str, Any],
+        context: EvaluationContext | None = None,
     ) -> dict[str, Any]:
         """
         Evaluate the signal using supplied market data.

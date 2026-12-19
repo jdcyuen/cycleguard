@@ -16,28 +16,11 @@ regime_system:
       class_path: "engine.regime.signals.trend.TrendSignal"
       enabled: true
   
+    # Breadth signal registration.
+    # Signal-specific settings are maintained in signals/breadth.yaml.
     breadth:
       class_path: "engine.regime.signals.breadth.BreadthSignal"
       enabled: true
-      inputs:
-        - "XLC"
-        - "XLY"
-        - "XLP"
-        - "XLE"
-        - "XLF"
-        - "XLV"
-        - "XLI"
-        - "XLB"
-        - "XLRE"
-        - "XLK"
-        - "XLU"
-
-      method: "percent_above_sma"
-
-      thresholds:
-        strong: 65
-        neutral: 50
-        weak: 35
 
 
     volatility:

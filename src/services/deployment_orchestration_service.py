@@ -5,6 +5,7 @@ from models.bucket_allocation import BucketAllocation
 
 from engine.deployment.crash_deployment_engine import CrashDeploymentEngine
 from engine.regime.regime_engine import RegimeEngine
+from engine.regime.evaluation_context import EvaluationContext
 from services.portfolio_aggregation_service import (
     PortfolioAggregationService,
 )
@@ -60,6 +61,7 @@ class DeploymentOrchestrationService:
         self,
         snapshot_id: int | None,
         market_data: dict,
+        context: EvaluationContext | None = None,
     ) -> DeploymentEvaluation:
         
         """
@@ -227,7 +229,8 @@ class DeploymentOrchestrationService:
 
         # 3. Determine the current market regime.
         regime_result = self.regime_engine.evaluate(
-            market_data
+            market_data,
+            context=context,
         )
 
         # 4. Determine regime-based deployment.

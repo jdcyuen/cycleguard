@@ -83,6 +83,7 @@ from typing import Any
 from .regime_classifier import RegimeClassifier
 from .signal_aggregator import SignalAggregator
 from .signal_factory import SignalFactory
+from .evaluation_context import EvaluationContext
 
 
 logger = logging.getLogger(__name__)
@@ -348,6 +349,7 @@ class RegimeEngine:
     def evaluate(
         self,
         data: dict[str, Any],
+        context: EvaluationContext | None = None,
     ) -> dict[str, Any]:
         """
         Evaluate enabled signals and classify the resulting market regime.
@@ -385,7 +387,10 @@ class RegimeEngine:
 
         try:
             # Evaluate each configured signal against the supplied market data.
-            signal_results = self.aggregator.evaluate(data)
+            signal_results = self.aggregator.evaluate(
+                data,
+                context=context,
+            )
 
             logger.debug(
                 "Market signal evaluation completed. Evaluated signals: %s.",

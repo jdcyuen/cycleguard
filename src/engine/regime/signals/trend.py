@@ -29,205 +29,6 @@ class TrendSignal(MarketSignal):
     @property
     def name(self) -> str:
         return "trend"
-		
-
-    def _identify_pivots(self, ohlc: pd.DataFrame) -> dict:
-        """
-        Identify confirmed pivot highs and lows from OHLC data.
-		
-	    A pivot is a point on a price chart where the market temporarily changes direction.
-		
-		A pivot high occurs when a day's high price is higher than the highs of the two trading days before it and the two trading days after it.
-		A pivot low occurs when a day's low price is lower than the lows of the two trading days before and after it.
-
-        A pivot must exceed the corresponding highs or lows of
-        the configured number of trading days before and after it.
-
-        Returns:
-            dict: Confirmed swing highs and lows, including dates and prices.
-        """
-        empty_result: dict = {
-            "swing_highs": [],
-            "swing_lows": [],
-        }
-
-        try:
-            # Read and validate configuration.
-            pivot_days: int = self.price_structure_config.get(
-                "pivot_days", 2
-            )
-            confirmation_days: int = self.price_structure_config.get(
-                "confirmation_days", 2
-            )
-            lookback_days: int = self.price_structure_config.get(
-                "lookback_days", 60
-            )
-
-            for name, value in {
-                "pivot_days": pivot_days,
-                "confirmation_days": confirmation_days,
-                "lookback_days": lookback_days,
-            }.items():
-                if (
-                    isinstance(value, bool)
-                    or not isinstance(value, int)
-                    or value < 1
-                ):
-                    raise ValueError(
-                        f"Invalid Price Structure configuration: "
-                        f"{name} must be a positive integer; received {value!r}."
-                    )
-
-            if ohlc is None or not isinstance(ohlc, pd.DataFrame):
-                logger.warning(
-                    "Price Structure pivot analysis skipped: "
-                    "OHLC input is missing or invalid."
-                )
-                return empty_result
-
-            if ohlc.empty:
-                logger.warning(
-                    "Price Structure pivot analysis skipped: "
-                    "OHLC data is empty."
-                )
-                return empty_result
-
-            required_columns: set[str] = {"high", "low"}
-
-            if not required_columns.issubset(ohlc.columns):
-                missing_columns: set[str] = (
-                    required_columns - set(ohlc.columns)
-                )
-                logger.warning(
-                    "Price Structure pivot analysis skipped: "
-                    "missing OHLC columns %s.",
-                    sorted(missing_columns),
-                )
-                return empty_result
-
-            # Restrict analysis to the configured lookback period.
-            data: pd.DataFrame = ohlc.tail(lookback_days).copy()
-
-            data = data.dropna(subset=["high", "low"])
-
-            if data.empty:
-                logger.warning(
-                    "Price Structure pivot analysis skipped: "
-                    "no valid high/low observations."
-                )
-                return empty_result
-
-            # A candidate needs sufficient observations on both sides.
-            required_future_days: int = max(
-                pivot_days,
-                confirmation_days,
-            )
-
-            required_history: int = (
-                pivot_days + required_future_days + 1
-            )
-
-            if len(data) < required_history:
-                logger.warning(
-                    "Insufficient OHLC history for pivot analysis: "
-                    "available=%d, required=%d.",
-                    len(data),
-                    required_history,
-                )
-                return empty_result
-
-            swing_highs: list[dict] = []
-            swing_lows: list[dict] = []
-
-            for index in range(
-                pivot_days,
-                len(data) - required_future_days,
-            ):
-                window: pd.DataFrame = data.iloc[
-                    index - pivot_days:index + pivot_days + 1
-                ]
-
-                candidate: pd.Series = data.iloc[index]
-
-                # Exclude the candidate position without relying on
-                # index labels, which may not be unique.
-                other_highs: pd.Series = pd.concat(
-                    [
-                        window["high"].iloc[:pivot_days],
-                        window["high"].iloc[pivot_days + 1:],
-                    ]
-                )
-
-                other_lows: pd.Series = pd.concat(
-                    [
-                        window["low"].iloc[:pivot_days],
-                        window["low"].iloc[pivot_days + 1:],
-                    ]
-                )
-
-                if candidate["high"] > other_highs.max():
-                    swing_highs.append(
-                        {
-                            "date": data.index[index],
-                            "price": float(candidate["high"]),
-                        }
-                    )
-
-                if candidate["low"] < other_lows.min():
-                    swing_lows.append(
-                        {
-                            "date": data.index[index],
-                            "price": float(candidate["low"]),
-                        }
-                    )
-
-            logger.debug(
-                "Price Structure pivot analysis completed: "
-                "observations=%d, swing_highs=%d, swing_lows=%d.",
-                len(data),
-                len(swing_highs),
-                len(swing_lows),
-            )
-
-            return {
-                "swing_highs": swing_highs,
-                "swing_lows": swing_lows,
-            }
-
-        except Exception:
-            logger.exception(
-                "Unexpected error during Price Structure pivot analysis."
-            )
-            raise
-	
-    def _has_sufficient_swing_points(self, pivots: dict) -> bool:
-        """
-        Determine whether enough confirmed swing highs and lows
-        are available for Price Structure analysis.
-        """
-        minimum_swing_points: int = self.price_structure_config.get(
-            "minimum_swing_points",
-            3,
-        )
-
-        if (
-            isinstance(minimum_swing_points, bool)
-            or not isinstance(minimum_swing_points, int)
-            or minimum_swing_points < 1
-        ):
-            raise ValueError(
-                "Invalid Price Structure configuration: "
-                "minimum_swing_points must be a positive integer; "
-                f"received {minimum_swing_points!r}."
-            )
-
-        swing_high_count: int = len(pivots.get("swing_highs", []))
-        swing_low_count: int = len(pivots.get("swing_lows", []))
-
-        return (
-            swing_high_count >= minimum_swing_points
-            and swing_low_count >= minimum_swing_points
-        )
 
     def _analyze_swing_direction(self, swing_points: list[dict]) -> dict:
         """
@@ -315,83 +116,6 @@ class TrendSignal(MarketSignal):
         return {
             "rising_pct": rising_pct,
             "falling_pct": falling_pct,
-        }
-
-    def _calculate_swing_magnitude(
-        self,
-        swing_points: list[dict],
-    ) -> dict:
-        """
-        Calculate average absolute percentage movement between
-        successive confirmed swing points.
-
-        Magnitude bands:
-            Very small: < 0.5%
-            Small:      0.5% to < 1.5%
-            Moderate:   1.5% to < 3.0%
-            Large:      3.0% to 5.0%
-            Very large: > 5.0%
-        """
-        if not isinstance(swing_points, list):
-            raise TypeError(
-                "swing_points must be a list."
-            )
-
-        if len(swing_points) < 2:
-            return {
-                "average_magnitude_pct": None,
-                "classification": "insufficient_data",
-                "movement_count": 0,
-            }
-
-        percentage_changes: list[float] = []
-
-        for previous, current in zip(
-            swing_points,
-            swing_points[1:],
-        ):
-            previous_price = previous.get("price")
-            current_price = current.get("price")
-
-            if (
-                isinstance(previous_price, bool)
-                or not isinstance(previous_price, (int, float))
-                or isinstance(current_price, bool)
-                or not isinstance(current_price, (int, float))
-                or previous_price <= 0
-                or current_price <= 0
-            ):
-                raise ValueError(
-                    "Swing point prices must be positive numeric values."
-                )
-
-            percentage_change: float = abs(
-                (current_price - previous_price)
-                / previous_price
-                * 100
-            )
-
-            percentage_changes.append(percentage_change)
-
-        average_magnitude_pct: float = sum(
-            percentage_changes
-        ) / len(percentage_changes)
-
-        if average_magnitude_pct < 0.5:
-            classification = "very_small"
-        elif average_magnitude_pct < 1.5:
-            classification = "small"
-        elif average_magnitude_pct < 3.0:
-            classification = "moderate"
-        elif average_magnitude_pct <= 5.0:
-            classification = "large"
-        else:
-            classification = "very_large"
-
-        return {
-            "average_magnitude_pct": average_magnitude_pct,
-            "classification": classification,
-            "movement_count": len(percentage_changes),
         }
 		
     def _score_swing_magnitude(
@@ -601,25 +325,88 @@ class TrendSignal(MarketSignal):
 
         return "mixed"
 
-    def evaluate(self, data: dict) -> dict:
-        latest = data.get("latest")
-        dma50_data = data.get("dma50")
-        dma200_data = data.get("dma200")
-        ohlc = data.get("ohlc")
+    def evaluate(self, data: dict, context=None) -> dict:
+        """
+        Evaluate broad-market trend using shared SMA calculations
+        and confirmed price-structure evidence.
 
-        # Backward-compatible scalar input
-        if latest is None:
-            current = data["current"]
-            dma50_value = data["dma50"]
-            dma200_value = data["dma200"]
-            ohlc_data = None
+        SMA calculations use the evaluation-scoped CalculationService
+        and cache supplied through EvaluationContext.
+        """
+        try:
+            closes = data.get("closes")
+            ohlc = data.get("ohlc")
 
-        # Normalized engine input
-        else:
-            current = latest[self.proxy]
-            dma50_value = dma50_data[self.proxy]
-            dma200_value = dma200_data[self.proxy]
-            ohlc_data = ohlc
+            if context is None:
+                raise ValueError(
+                    "TrendSignal requires an EvaluationContext "
+                    "for shared SMA calculations."
+                )
+
+            if not isinstance(closes, pd.DataFrame) or closes.empty:
+                raise ValueError(
+                    "TrendSignal requires non-empty closing-price history."
+                )
+
+            if self.proxy not in closes.columns:
+                raise ValueError(
+                    f"Trend instrument '{self.proxy}' is missing "
+                    "from closing-price history."
+                )
+
+            prices = closes[self.proxy].dropna()
+
+            if prices.empty:
+                raise ValueError(
+                    f"No valid closing prices available for {self.proxy}."
+                )
+
+            current = float(prices.iloc[-1])
+
+            calculation_service = context.calculation_service
+            cache = context.cache
+            as_of_date = context.as_of_date
+            sma_ttl = context.get_ttl_seconds("sma")
+
+            # Calculate both moving averages through the shared service.
+            dma50_value = calculation_service.calculate_sma(
+                prices=prices,
+                period=50,
+                symbol=self.proxy,
+                as_of_date=as_of_date,
+                price_basis="close",
+                cache=cache,
+                ttl_seconds=sma_ttl,
+            )
+
+            dma200_value = calculation_service.calculate_sma(
+                prices=prices,
+                period=200,
+                symbol=self.proxy,
+                as_of_date=as_of_date,
+                price_basis="close",
+                cache=cache,
+                ttl_seconds=sma_ttl,
+            )
+
+        except Exception:
+            logger.exception(
+                "TrendSignal failed to calculate moving averages."
+            )
+            raise
+			
+        # Use the OHLC data prepared by MarketPhaseDetector.
+        # Missing OHLC data disables Price Structure analysis only.
+        ohlc_data = ohlc
+
+        logger.debug(
+            "Trend SMA calculations completed: symbol=%s, "
+            "current=%.4f, SMA50=%.4f, SMA200=%.4f.",
+            self.proxy,
+            current,
+            dma50_value,
+            dma200_value,
+        )
 
         if min(dma50_value, dma200_value) <= current <= max(
             dma50_value,
@@ -642,10 +429,28 @@ class TrendSignal(MarketSignal):
         }
 
         if ohlc_data is not None:
-            pivots = self._identify_pivots(ohlc_data)
+            # Delegate pivot identification to the shared calculation service.
+            # Pass this signal's YAML settings without changing shared state.
+			# A pivot is a price point where the market temporarily changes direction. It helps identify the structure of an upward or downward trend.
+			# There are two types:
+            #      1. Swing high (pivot high). A swing high occurs when a trading day's high is higher than the highs of the surrounding trading days.
+            # For example, using your intended five-day method:
+            #      - The day's high must be higher than the highs of the five trading days before it.
+            #      - It must also be higher than the highs of the five trading days after it.
+            # That identifies a confirmed swing high.
+            #
+            #      2. Swing low (pivot low). A swing low occurs when a trading day's low is lower than the lows of the five trading days before and after it.
+            #			
+            pivots = calculation_service.calculate_pivots(
+                ohlc=ohlc_data,
+                price_structure_config=self.price_structure_config,
+            )
 
             # Verify that enough swing points exist.
-            if self._has_sufficient_swing_points(pivots):
+            if calculation_service.has_sufficient_swing_points(
+				pivots=pivots,
+				price_structure_config=self.price_structure_config,
+			):
                 # Price Structure classification:
                 #
                 # Value               Meaning
@@ -677,14 +482,18 @@ class TrendSignal(MarketSignal):
                         )
                     )
 
+                    # Calculate swing magnitude through the shared
+                    # calculation service for consistent structural analysis.
                     high_magnitude: dict = (
-                        self._calculate_swing_magnitude(
-                            pivots["swing_highs"]
+                        calculation_service.calculate_swing_magnitude(
+                            swing_points=pivots["swing_highs"],
+                            price_structure_config=self.price_structure_config,
                         )
                     )
                     low_magnitude: dict = (
-                        self._calculate_swing_magnitude(
-                            pivots["swing_lows"]
+                        calculation_service.calculate_swing_magnitude(
+                            swing_points=pivots["swing_lows"],
+                            price_structure_config=self.price_structure_config,
                         )
                     )
 

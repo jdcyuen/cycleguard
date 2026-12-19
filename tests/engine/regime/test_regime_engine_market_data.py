@@ -1,8 +1,11 @@
-import pandas as pd
-import pytest
+from datetime import date
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
+import pytest
+
 from engine.market_phase_detector import MarketPhaseDetector
+from engine.regime.evaluation_context import EvaluationContext
 from engine.regime.regime_engine import RegimeEngine
 
 
@@ -79,7 +82,15 @@ def test_regime_engine_accepts_market_phase_detector_data(mock_download):
 
     engine = RegimeEngine(config)
 
-    result = engine.evaluate(market_data)
+    context = EvaluationContext(
+        as_of_date=date.today(),
+        calculation_cache_config={},
+    )
+
+    result = engine.evaluate(
+        market_data,
+        context=context,
+    )
 
     assert "signals" in result
     assert "regime" in result

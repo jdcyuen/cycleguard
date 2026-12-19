@@ -66,13 +66,14 @@ def test_get_regime_data(mock_download):
     data = detector.get_regime_data()
 
     assert "latest" in data
-    assert "dma50" in data
-    assert "dma200" in data
+    assert "closes" in data
+    assert "ohlc" in data
+    assert "dma50" not in data
+    assert "dma200" not in data
 
     assert data["latest"]["SPY"] == 110
-    assert data["dma50"]["SPY"] == pytest.approx(100.2)
-    assert data["dma200"]["SPY"] == pytest.approx(100.05)  
-    assert data["latest"]["CAPE"] == pytest.approx(40.575838) 
+    assert data["closes"]["SPY"].iloc[-1] == 110
+    assert data["latest"]["CAPE"] == pytest.approx(40.575838)
 
 def test_get_regime_data_handles_misaligned_ticker_dates():
     dates = pd.date_range("2025-01-01", periods=252, freq="B")
@@ -89,12 +90,17 @@ def test_get_regime_data_handles_misaligned_ticker_dates():
         MarketPhaseDetector,
         "_fetch_daily_closes",
         return_value=closes,
+    ), patch.object(
+        MarketPhaseDetector,
+        "_fetch_trend_ohlc",
+        return_value=pd.DataFrame(),
     ):
         detector = MarketPhaseDetector(config={})
         data = detector.get_regime_data()
 
-    assert pd.notna(data["dma50"]["SPY"])
-    assert pd.notna(data["dma200"]["SPY"])
+    assert data["closes"].equals(closes)
+    assert data["latest"]["SPY"] == 300
+    assert data["latest"]["^VIX"] == vix.iloc[-1]
 
 def test_market_phase_detector_uses_injected_data_provider():
     class MockDataProvider(IDataProvider):

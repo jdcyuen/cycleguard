@@ -3,9 +3,11 @@
 import sys
 import os
 from decimal import Decimal
+from datetime import date
 from pathlib import Path
 
 from engine.regime.regime_engine import RegimeEngine
+from engine.regime.evaluation_context import EvaluationContext
 
 # =========================
 # SYSTEM PATHS & FIX
@@ -133,9 +135,18 @@ market_phase_detector = MarketPhaseDetector(config)
 regime_config = config["regime"]["regime_system"]
 regime_engine = RegimeEngine(regime_config)
 
+# One context and calculation cache are shared across this market evaluation.
+evaluation_context = EvaluationContext(
+    as_of_date=date.today(),
+    calculation_cache_config=config["system"]["calculation_cache"],
+)
+
 latest_market = get_market_data()
 market_regime_data = market_phase_detector.get_regime_data()
-regime_result = regime_engine.evaluate(market_regime_data)
+regime_result = regime_engine.evaluate(
+    market_regime_data,
+    context=evaluation_context,
+)
 
 # -------------------------
 # DEPLOYMENT ORCHESTRATION
@@ -455,6 +466,7 @@ crash_decision = render_action_panel(
     phase_data,
     deployment_orchestration_service,
     market_regime_data,
+    evaluation_context,
 )
 
 
