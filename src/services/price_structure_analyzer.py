@@ -2,13 +2,14 @@
 Price Structure Analyzer.
 
 Analyzes confirmed market swing highs and lows to identify
-structural direction, consistency, and movement magnitude.
+structural direction, directional consistency, and movement magnitude.
 
-BoS and CHoCH analysis will also use the confirmed swing points
-produced by this service.
+Also detects Break of Structure (BoS) and Change of Character (CHoCH)
+events using confirmed swing points and chronological closing prices.
 """
 
 import logging
+import math
 
 import pandas as pd
 
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 class PriceStructureAnalyzer:
+
+
     """Analyze confirmed price swings and market structure."""
 
     def __init__(self, config: dict | None = None) -> None:
@@ -38,8 +41,10 @@ class PriceStructureAnalyzer:
         from being incorrectly treated as an established swing.
 
         Returns:
-            dict: Confirmed swing highs and lows, each containing
-                  its date and price.
+            dict: Confirmed swing highs and lows. Each pivot contains
+                  its date, price, and confirmation_date. The confirmation
+                  date identifies when sufficient future observations
+                  became available to confirm the pivot.
         """
         # Provide a consistent empty result whenever pivot analysis
         # cannot be performed.
@@ -103,14 +108,13 @@ class PriceStructureAnalyzer:
                 )
                 return empty_result
 
-            # Work with a copy so the original market-data DataFrame
-            # is never modified by structural analysis.
-            data: pd.DataFrame = ohlc.tail(lookback_days).copy()
-
-            # Sort observations chronologically so pivot dates and
-            # subsequent close-based structural breaks are evaluated
-            # in the correct time order.
-            data = data.sort_index()
+            # Sort observations chronologically before selecting the
+            # lookback window. This ensures the analysis uses the most
+            # recent observations, regardless of the input row order.
+            # Work with a copy so the original DataFrame is not modified.
+            data: pd.DataFrame = (
+                ohlc.sort_index().tail(lookback_days).copy()
+            )
 
             # BoS and CHoCH require closing prices to confirm a break.
             if "close" not in data.columns:
@@ -186,6 +190,9 @@ class PriceStructureAnalyzer:
                         {
                             "date": data.index[index],
                             "price": float(candidate["high"]),
+                            "confirmation_date": data.index[
+                                index + required_future_days
+                            ],
                         }
                     )
 
@@ -196,6 +203,9 @@ class PriceStructureAnalyzer:
                         {
                             "date": data.index[index],
                             "price": float(candidate["low"]),
+                            "confirmation_date": data.index[
+                                index + required_future_days
+                            ],
                         }
                     )
 
@@ -566,7 +576,7 @@ class PriceStructureAnalyzer:
         Bullish: Both highs and lows are rising.
         Bearish: Both highs and lows are falling.
         Neutral: Both highs and lows are unchanged.
-        Mixed: Directions conflict or are not established.
+        Mixed: High and low directions conflict, or one or both sequences fail to meet the directional-consistency threshold.
         Insufficient data: Either sequence cannot be evaluated.
         """
         try:
@@ -615,4 +625,498 @@ class PriceStructureAnalyzer:
 
         except (KeyError, TypeError, ValueError):
             logger.exception("Failed to classify price structure.")
-            raise			
+            raise
+
+    def detect_price_structure_breaks(
+        self,
+        ohlc: pd.DataFrame,
+        pivots: dict,
+        price_structure: str,
+    ) -> dict:
+        """
+        Detect the latest Break of Structure (BoS) and Change of
+        Character (CHoCH) through chronological structural analysis.
+
+        Parameters:
+            ohlc (pd.DataFrame):
+                Chronological OHLC observations containing a close column.
+            pivots (dict):
+                Swing highs and lows returned by identify_pivots().
+                Each pivot must contain date, price, and confirmation_date.
+            price_structure (str):
+                Current structural classification supplied by the caller.
+                Used only to validate the final historically established
+                direction. Historical events are classified independently.
+
+        Returns:
+            dict:
+                Separate latest BoS and CHoCH events. Each event contains:
+                direction, broken level, pivot date, break date, and close.
+                Events are None when no qualifying break is detected.
+
+        Notes:
+            - A pivot cannot be used before its confirmation_date.
+            - Historical structure is evaluated chronologically.
+            - Initial direction requires sufficient confirmed swing highs
+              and lows to establish bullish or bearish structure.
+            - A break against the established direction creates a CHoCH
+              and moves the detector into transition.
+            - No BoS or CHoCH events are classified during transition.
+            - A new direction requires sufficient post-CHoCH swing points.
+            - BoS and CHoCH detection resume on the next observation
+              after the new direction is established.
+            - Breaks require closing-price crossings, not intraday wicks.
+            - Remaining beyond a level does not create repeated events.
+            - The supplied current structure does not classify past events.
+
+        Raises:
+            TypeError: If supplied data structures have invalid types.
+            ValueError: If pivot records or closing prices are invalid.
+        """
+        empty_result: dict = {
+            "bos": None,
+            "choch": None,
+        }
+
+        try:
+            # Validate the supplied current structure.
+            # Historical events will be classified chronologically rather
+            # than using today's structural classification.
+            if not isinstance(price_structure, str):
+                raise TypeError("price_structure must be a string.")
+
+            if price_structure not in {
+                "bullish",
+                "bearish",
+                "neutral",
+                "mixed",
+                "insufficient_data",
+            }:
+                raise ValueError(
+                    f"Unsupported price_structure: {price_structure!r}."
+                )
+
+            # Validate the market-data and pivot inputs.
+            if not isinstance(ohlc, pd.DataFrame):
+                raise TypeError("ohlc must be a pandas DataFrame.")
+
+            if not isinstance(pivots, dict):
+                raise TypeError("pivots must be a dictionary.")
+
+            if ohlc.empty or "close" not in ohlc.columns:
+                logger.warning(
+                    "Structure-break analysis skipped: "
+                    "OHLC data is empty or missing close prices."
+                )
+                return empty_result
+
+            # Retrieve the two confirmed pivot sequences.
+            swing_highs: list[dict] = pivots.get("swing_highs", [])
+            swing_lows: list[dict] = pivots.get("swing_lows", [])
+
+            if not isinstance(swing_highs, list) or not isinstance(
+                swing_lows, list
+            ):
+                raise TypeError("Swing highs and lows must be lists.")
+
+            # Prepare closing prices in chronological order.
+            data: pd.DataFrame = ohlc[["close"]].copy().sort_index()
+            data["close"] = pd.to_numeric(
+                data["close"],
+                errors="coerce",
+            )
+            data = data.dropna(subset=["close"])
+
+            if data.empty:
+                logger.warning(
+                    "Structure-break analysis skipped: "
+                    "no valid closing prices."
+                )
+                return empty_result
+
+            # Reject infinite or otherwise invalid closing prices.
+            if not all(
+                math.isfinite(float(value))
+                for value in data["close"]
+            ):
+                raise ValueError(
+                    "Closing prices must contain finite numeric values."
+                )
+
+            # Validate and normalize pivot records.
+            # Sorting by confirmation date ensures that a pivot is not
+            # available to the analysis before sufficient data confirms it.
+            def prepare_pivots(
+                swing_points: list[dict],
+            ) -> list[dict]:
+                """
+                Validate pivot records and sort them by availability.
+
+                Pivots are sorted by confirmation_date first and pivot date
+                second so they can be activated in the order they become
+                available to the chronological analysis.
+
+                Parameters:
+                    swing_points (list[dict]): Confirmed swing records.
+
+                Returns:
+                    list[dict]: Validated records sorted by confirmation date.
+
+                Raises:
+                    TypeError: If a pivot record is not a dictionary.
+                    ValueError: If required fields or values are invalid.
+                """
+                prepared: list[dict] = []
+
+                for pivot in swing_points:
+                    if not isinstance(pivot, dict):
+                        raise TypeError(
+                            "Each swing point must be a dictionary."
+                        )
+
+                    if not {
+                        "date",
+                        "price",
+                        "confirmation_date",
+                    }.issubset(pivot):
+                        raise ValueError(
+                            "Each pivot must contain date, price, "
+                            "and confirmation_date."
+                        )
+
+                    price = pivot["price"]
+
+                    if (
+                        isinstance(price, bool)
+                        or not isinstance(price, (int, float))
+                        or not math.isfinite(float(price))
+                        or price <= 0
+                    ):
+                        raise ValueError(
+                            "Pivot prices must be positive finite numbers."
+                        )
+
+                    pivot_date = pd.Timestamp(pivot["date"])
+                    confirmation_date = pd.Timestamp(
+                        pivot["confirmation_date"]
+                    )
+
+                    if confirmation_date < pivot_date:
+                        raise ValueError(
+                            "Pivot confirmation_date cannot precede "
+                            "the pivot date."
+                        )
+
+                    prepared.append(
+                        {
+                            "date": pivot_date,
+                            "price": float(price),
+                            "confirmation_date": confirmation_date,
+                        }
+                    )
+
+                return sorted(
+                    prepared,
+                    key=lambda item: (
+                        item["confirmation_date"],
+                        item["date"],
+                    ),
+                )
+
+            prepared_highs: list[dict] = prepare_pivots(swing_highs)
+            prepared_lows: list[dict] = prepare_pivots(swing_lows)
+
+            # Track all pivots confirmed as the analysis progresses.
+            # These sequences establish historical structural direction.
+            confirmed_highs: list[dict] = []
+            confirmed_lows: list[dict] = []
+
+            # Track the latest confirmed pivot levels for break detection.
+            latest_high: dict | None = None
+            latest_low: dict | None = None
+
+            # Track the established historical direction.
+            # A CHoCH moves the state to transition until a new direction
+            # is established from subsequent confirmed pivots.
+            structural_direction: str | None = None
+            previous_structural_direction: str | None = None
+            transition_date: pd.Timestamp | None = None
+
+            high_index: int = 0
+            low_index: int = 0
+
+            # Keep the most recent event of each type independently.
+            latest_bos: dict | None = None
+            latest_choch: dict | None = None
+
+            previous_close: float | None = None
+
+            # Evaluate each observation chronologically.
+            for current_date, row in data.iterrows():
+                current_close: float = float(row["close"])
+
+                # Activate swing highs only after their confirmation date.
+                while (
+                    high_index < len(prepared_highs)
+                    and prepared_highs[high_index]["confirmation_date"]
+                    <= current_date
+                ):
+                    candidate: dict = prepared_highs[high_index]
+
+                    if (
+                        latest_high is None
+                        or candidate["date"] >= latest_high["date"]
+                    ):
+                        latest_high = candidate
+
+                    confirmed_highs.append(candidate)
+                    high_index += 1
+
+                # Activate swing lows only after their confirmation date.
+                while (
+                    low_index < len(prepared_lows)
+                    and prepared_lows[low_index]["confirmation_date"]
+                    <= current_date
+                ):
+                    candidate = prepared_lows[low_index]
+
+                    if (
+                        latest_low is None
+                        or candidate["date"] >= latest_low["date"]
+                    ):
+                        latest_low = candidate
+
+                    confirmed_lows.append(candidate)
+                    low_index += 1
+
+                # Track whether a new direction is established on this
+                # observation. Suppress break detection until the next one.
+                structure_reestablished_today: bool = False
+
+                # Establish the initial direction or confirm a new direction
+                # after CHoCH using only pivots formed after the transition.
+                #
+                # Pivot activation is based on confirmation_date, but
+                # structural classification must compare swings in the
+                # order they actually occurred.
+                if transition_date is None:
+                    structure_highs = confirmed_highs.copy()
+                    structure_lows = confirmed_lows.copy()
+                else:
+                    structure_highs = [
+                        pivot for pivot in confirmed_highs
+                        if pivot["date"] > transition_date
+                    ]
+                    structure_lows = [
+                        pivot for pivot in confirmed_lows
+                        if pivot["date"] > transition_date
+                    ]
+
+                # Classification requires chronological pivot-date order.
+                structure_highs.sort(key=lambda pivot: pivot["date"])
+                structure_lows.sort(key=lambda pivot: pivot["date"])
+
+                structure_pivots = {
+                    "swing_highs": structure_highs,
+                    "swing_lows": structure_lows,
+                }
+
+                # Establish the initial direction only once.
+                # After CHoCH, evaluate only the new post-transition pivots.
+                should_classify = (
+                    structural_direction is None
+                    or transition_date is not None
+                )
+
+                if (
+                    should_classify
+                    and self.has_sufficient_swing_points(structure_pivots)
+                ):
+                    detected_structure = self.classify_price_structure(
+                        structure_highs,
+                        structure_lows,
+                    )
+
+                    if detected_structure in {"bullish", "bearish"}:
+                        if transition_date is None:
+                            structural_direction = detected_structure
+
+                            logger.info(
+                                "Initial price structure established: "
+                                "direction=%s, date=%s.",
+                                structural_direction,
+                                current_date,
+                            )
+
+                        elif (
+                            detected_structure
+                            != previous_structural_direction
+                        ):
+                            structural_direction = detected_structure
+                            transition_date = None
+                            structure_reestablished_today = True
+
+                            # Reset active break levels to the latest
+                            # confirmed pivots in the newly established
+                            # structure. Subsequent BoS and CHoCH events
+                            # must use these new structural reference levels.
+                            latest_high = max(
+                                structure_highs,
+                                key=lambda pivot: pivot["date"],
+                            )
+                            latest_low = max(
+                                structure_lows,
+                                key=lambda pivot: pivot["date"],
+                            )
+
+                            logger.info(
+                                "New price structure established: "
+                                "direction=%s, date=%s.",
+                                structural_direction,
+                                current_date,
+                            )
+
+                # Detect breaks only while a directional structure is
+                # established. Suppress events during transition and on
+                # the observation when a new direction is established.
+                if (
+                    previous_close is not None
+                    and transition_date is None
+                    and not structure_reestablished_today
+                    and structural_direction in {"bullish", "bearish"}
+                ):
+                    if structural_direction == "bullish":
+
+                        # Bullish BoS: close crosses above the latest
+                        # confirmed swing high.
+                        if (
+                            latest_high is not None
+                            and previous_close <= latest_high["price"]
+                            and current_close > latest_high["price"]
+                        ):
+                            latest_bos = {
+                                "direction": "bullish",
+                                "level": latest_high["price"],
+                                "pivot_date": latest_high["date"],
+                                "break_date": current_date,
+                                "close": current_close,
+                            }
+
+                        # Bullish CHoCH: close crosses below the latest
+                        # confirmed swing low.
+                        elif (
+                            latest_low is not None
+                            and previous_close >= latest_low["price"]
+                            and current_close < latest_low["price"]
+                        ):
+                            latest_choch = {
+                                "direction": "bearish",
+                                "level": latest_low["price"],
+                                "pivot_date": latest_low["date"],
+                                "break_date": current_date,
+                                "close": current_close,
+                            }
+
+                            previous_structural_direction = (
+                                structural_direction
+                            )
+                            structural_direction = None
+                            transition_date = current_date
+
+                            logger.info(
+                                "Bullish structure changed to transition: "
+                                "break_date=%s, broken_level=%s.",
+                                current_date,
+                                latest_low["price"],
+                            )
+
+                    else:
+
+                        # Bearish BoS: close crosses below the latest
+                        # confirmed swing low.
+                        if (
+                            latest_low is not None
+                            and previous_close >= latest_low["price"]
+                            and current_close < latest_low["price"]
+                        ):
+                            latest_bos = {
+                                "direction": "bearish",
+                                "level": latest_low["price"],
+                                "pivot_date": latest_low["date"],
+                                "break_date": current_date,
+                                "close": current_close,
+                            }
+
+                        # Bearish CHoCH: close crosses above the latest
+                        # confirmed swing high.
+                        elif (
+                            latest_high is not None
+                            and previous_close <= latest_high["price"]
+                            and current_close > latest_high["price"]
+                        ):
+                            latest_choch = {
+                                "direction": "bullish",
+                                "level": latest_high["price"],
+                                "pivot_date": latest_high["date"],
+                                "break_date": current_date,
+                                "close": current_close,
+                            }
+
+                            previous_structural_direction = (
+                                structural_direction
+                            )
+                            structural_direction = None
+                            transition_date = current_date
+
+                            logger.info(
+                                "Bearish structure changed to transition: "
+                                "break_date=%s, broken_level=%s.",
+                                current_date,
+                                latest_high["price"],
+                            )
+
+                previous_close = current_close
+
+            # Compare the final historically established direction with
+            # the caller's current structural classification.
+            # This preserves the supplied price_structure for validation
+            # while keeping historical event classification independent
+            # of today's classification.
+            if (
+                structural_direction in {"bullish", "bearish"}
+                and price_structure in {"bullish", "bearish"}
+                and structural_direction != price_structure
+            ):
+                logger.warning(
+                    "Historical structure direction disagrees with "
+                    "current price structure: historical=%s, current=%s.",
+                    structural_direction,
+                    price_structure,
+                )
+
+            logger.debug(
+                "Structure-break analysis completed: "
+                "current_structure=%s, historical_structure=%s, "
+                "bos_detected=%s, choch_detected=%s.",
+                price_structure,
+                structural_direction or "transition",
+                latest_bos is not None,
+                latest_choch is not None,
+            )
+
+            return {
+                "bos": latest_bos,
+                "choch": latest_choch,
+            }
+
+        except (TypeError, ValueError, KeyError):
+            logger.exception(
+                "Failed to detect price structure breaks."
+            )
+            raise
+
+        except Exception:
+            logger.exception(
+                "Unexpected error during structure-break analysis."
+            )
+            raise

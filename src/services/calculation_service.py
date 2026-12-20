@@ -214,7 +214,23 @@ class CalculationService:
         """
         Classify overall price structure using confirmed swing highs and lows.
 
-        Delegates structural classification to PriceStructureAnalyzer.
+        Parameters:
+            swing_high_points (list[dict]):
+                Confirmed swing-high points.
+            swing_low_points (list[dict]):
+                Confirmed swing-low points.
+            price_structure_config (dict | None):
+                Optional signal-specific price-structure configuration.
+
+        Returns:
+            str: Classified price structure.
+
+        Purpose:
+            Delegate reusable price-structure classification to
+            PriceStructureAnalyzer.
+
+        Raises:
+            Exception: Re-raises calculation errors after logging them.
         """
         try:
             # Use signal-specific settings without modifying shared state.
@@ -233,6 +249,62 @@ class CalculationService:
         except Exception:
             logger.exception(
                 "CalculationService failed to classify price structure."
+            )
+            raise
+
+    def detect_structure_breaks(
+        self,
+        ohlc: pd.DataFrame,
+        pivots: dict,
+        price_structure: str,
+        price_structure_config: dict | None = None,
+    ) -> dict:
+        """
+        Detect the latest Break of Structure (BoS) and
+        Change of Character (CHoCH).
+
+        Parameters:
+            ohlc (pd.DataFrame):
+                Historical OHLC observations containing closing prices.
+            pivots (dict):
+                Confirmed swing highs and lows produced by calculate_pivots().
+            price_structure (str):
+                Established bullish or bearish market structure.
+            price_structure_config (dict | None):
+                Optional signal-specific price-structure configuration.
+
+        Returns:
+            dict:
+                Latest BoS and CHoCH events, independently represented.
+                Each event is None when no qualifying break is detected.
+
+        Purpose:
+            Delegate reusable structure-break calculations to
+            PriceStructureAnalyzer while keeping signals independent
+            of the specialized analyzer implementation.
+
+        Raises:
+            Exception: Re-raises calculation errors after logging them.
+        """
+        try:
+            # Use the shared analyzer unless signal-specific configuration
+            # requires a separately configured analyzer instance.
+            analyzer = self.price_structure_analyzer
+
+            if price_structure_config is not None:
+                analyzer = PriceStructureAnalyzer(
+                    config=price_structure_config
+                )
+
+            return analyzer.detect_price_structure_breaks(
+                ohlc=ohlc,
+                pivots=pivots,
+                price_structure=price_structure,
+            )
+
+        except Exception:
+            logger.exception(
+                "CalculationService failed to detect structure breaks."
             )
             raise
 

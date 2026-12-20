@@ -235,6 +235,7 @@ def test_trend_signal_identifies_pivot_high():
     assert len(result["swing_highs"]) == 1
     assert result["swing_highs"][0]["price"] == 110
     assert result["swing_highs"][0]["date"] == ohlc.index[2]
+    assert result["swing_highs"][0]["confirmation_date"] == ohlc.index[4]
 
 
 def test_trend_signal_identifies_pivot_low():
@@ -264,6 +265,7 @@ def test_trend_signal_identifies_pivot_low():
     assert len(result["swing_lows"]) == 1
     assert result["swing_lows"][0]["price"] == 90
     assert result["swing_lows"][0]["date"] == ohlc.index[2]
+    assert result["swing_lows"][0]["confirmation_date"] == ohlc.index[4]
 	
 
 def test_trend_signal_requires_two_subsequent_days_for_confirmation():
@@ -1130,14 +1132,18 @@ def test_calculate_directional_score_for_rising_swings():
             "directional_consistency_threshold": 75,
         },
     })
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_directional_score([
-        {"price": 100},
-        {"price": 102},
-        {"price": 104},
-        {"price": 106},
-        {"price": 105},
-    ])
+    result = signal._calculate_directional_score(
+        swing_points=[
+            {"price": 100},
+            {"price": 102},
+            {"price": 104},
+            {"price": 106},
+            {"price": 105},
+        ],
+        calculation_service=calculation_service,
+    )
 
     assert result["direction"] == "rising"
     assert result["score"] == 87.5
@@ -1149,14 +1155,18 @@ def test_calculate_directional_score_for_falling_swings():
             "directional_consistency_threshold": 75,
         },
     })
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_directional_score([
-        {"price": 106},
-        {"price": 104},
-        {"price": 102},
-        {"price": 100},
-        {"price": 101},
-    ])
+    result = signal._calculate_directional_score(
+        swing_points=[
+            {"price": 106},
+            {"price": 104},
+            {"price": 102},
+            {"price": 100},
+            {"price": 101},
+        ],
+        calculation_service=calculation_service,
+    )
 
     assert result["direction"] == "falling"
     assert result["score"] == 12.5
@@ -1164,27 +1174,34 @@ def test_calculate_directional_score_for_falling_swings():
 
 def test_calculate_directional_score_returns_none_for_mixed_swings():
     signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_directional_score([
-        {"price": 100},
-        {"price": 102},
-        {"price": 101},
-        {"price": 103},
-        {"price": 102},
-    ])
+    result = signal._calculate_directional_score(
+        swing_points=[
+            {"price": 100},
+            {"price": 102},
+            {"price": 101},
+            {"price": 103},
+            {"price": 102},
+        ],
+        calculation_service=calculation_service,
+    )
 
     assert result["direction"] == "mixed"
     assert result["score"] is None
 
-
 def test_calculate_directional_score_returns_none_for_unchanged_swings():
     signal = TrendSignal()
+    calculation_service = make_evaluation_context().calculation_service
 
-    result = signal._calculate_directional_score([
-        {"price": 100},
-        {"price": 100},
-        {"price": 100},
-    ])
+    result = signal._calculate_directional_score(
+        swing_points=[
+            {"price": 100},
+            {"price": 100},
+            {"price": 100},
+        ],
+        calculation_service=calculation_service,
+    )
 
     assert result["direction"] == "unchanged"
     assert result["score"] is None
@@ -1333,6 +1350,20 @@ def test_evaluate_returns_equal_weighted_price_structure_score(monkeypatch):
         lambda ohlc, price_structure_config=None: pivots,
     )
 
+    monkeypatch.setattr(
+        context.calculation_service,
+        "detect_structure_breaks",
+        lambda ohlc, pivots, price_structure, price_structure_config=None: {
+            "bos": {
+                "direction": "bullish",
+                "level": 110.0,
+                "pivot_date": "2026-12-10",
+                "break_date": "2026-12-15",
+                "close": 112.0,
+            },
+            "choch": None,
+        },
+    )
     data = make_trend_data(current=600.0)
 
     result = signal.evaluate(
@@ -1343,6 +1374,8 @@ def test_evaluate_returns_equal_weighted_price_structure_score(monkeypatch):
 
     assert price_structure["status"] == "bullish"
     assert price_structure["score"] == pytest.approx(93.75)
+    assert price_structure["structure_breaks"]["bos"]["direction"] == "bullish"
+    assert price_structure["structure_breaks"]["choch"] is None
 
 
 def test_evaluate_returns_no_price_structure_score_for_conflicting_swings(

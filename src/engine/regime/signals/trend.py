@@ -1,7 +1,10 @@
 
 import logging
+
 import pandas as pd
+
 from engine.regime.signals.base import MarketSignal
+from services.calculation_service import CalculationService
 
 
 logger = logging.getLogger(__name__)
@@ -30,317 +33,281 @@ class TrendSignal(MarketSignal):
     def name(self) -> str:
         return "trend"
 
-    def _analyze_swing_direction(self, swing_points: list[dict]) -> dict:
-        """
-        Analyze whether successive confirmed swing points are rising,
-        falling, or mixed.
-        """
-        if len(swing_points) < 2:
-            return {
-                "direction": "insufficient_data",
-                "rising_count": 0,
-                "falling_count": 0,
-                "comparison_count": 0,
-            }
 
-        rising_count: int = 0
-        falling_count: int = 0
-
-        for index in range(1, len(swing_points)):
-            previous_price: float = float(
-                swing_points[index - 1]["price"]
-            )
-            current_price: float = float(
-                swing_points[index]["price"]
-            )
-
-            if current_price > previous_price:
-                rising_count += 1
-            elif current_price < previous_price:
-                falling_count += 1
-
-        comparison_count: int = len(swing_points) - 1
-
-        unchanged_count: int = (
-            comparison_count - rising_count - falling_count
-        )
-
-        if rising_count == comparison_count:
-            direction: str = "rising"
-        elif falling_count == comparison_count:
-            direction = "falling"
-        elif unchanged_count == comparison_count:
-            direction = "unchanged"
-        else:
-            direction = "mixed"
-
-        return {
-            "direction": direction,
-            "rising_count": rising_count,
-            "falling_count": falling_count,
-            "comparison_count": comparison_count,
-        }
-		
-    def _calculate_directional_consistency(
-        self,
-        swing_points: list[dict],
-    ) -> dict:
-        """
-        Calculate the percentage of successive swing comparisons
-        that are rising or falling.
-        """
-        direction_analysis: dict = self._analyze_swing_direction(
-            swing_points
-        )
-
-        comparison_count: int = direction_analysis["comparison_count"]
-
-        if comparison_count == 0:
-            return {
-                "rising_pct": None,
-                "falling_pct": None,
-            }
-
-        rising_pct: float = (
-            direction_analysis["rising_count"]
-            / comparison_count
-            * 100
-        )
-
-        falling_pct: float = (
-            direction_analysis["falling_count"]
-            / comparison_count
-            * 100
-        )
-
-        return {
-            "rising_pct": rising_pct,
-            "falling_pct": falling_pct,
-        }
-		
+    # ------------------------------------------------------------------
+    # SCORE SWING MAGNITUDE
+    # ------------------------------------------------------------------
     def _score_swing_magnitude(
         self,
         magnitude: dict,
     ) -> float | None:
         """
-        Convert swing magnitude classification into a 0-100 score.
+        Convert a swing-magnitude classification into a numerical score.
 
-        Very small: 10
-        Small:      30
-        Moderate:   50
-        Large:      75
-        Very large: 95
+        Args:
+            magnitude: Dictionary returned by CalculationService containing
+                the swing-magnitude classification and supporting measurements.
+
+        Returns:
+            float | None: Numerical score from 10 to 95, or None when
+                the magnitude data is insufficient.
+
+        Raises:
+            ValueError: If the magnitude classification is not recognized.
+            Exception: Re-raises unexpected errors after logging them.
         """
-        magnitude_scores: dict[str, float] = {
-            "very_small": 10,
-            "small": 30,
-            "moderate": 50,
-            "large": 75,
-            "very_large": 95,
-        }
+        try:
+            magnitude_scores: dict[str, float] = {
+                "very_small": 10,
+                "small": 30,
+                "moderate": 50,
+                "large": 75,
+                "very_large": 95,
+            }
 
-        classification: str | None = magnitude.get(
-            "classification"
-        )
+            classification: str | None = magnitude.get("classification")
 
-        if classification == "insufficient_data":
-            return None
+            # Insufficient data cannot produce a meaningful magnitude score.
+            if classification == "insufficient_data":
+                return None
 
-        if classification not in magnitude_scores:
-            raise ValueError(
-                "Invalid swing magnitude classification: "
-                f"{classification!r}."
+            # Reject unexpected classifications rather than silently
+            # assigning an incorrect score.
+            if classification not in magnitude_scores:
+                raise ValueError(
+                    "Invalid swing magnitude classification: "
+                    f"{classification!r}."
+                )
+
+            score: float = magnitude_scores[classification]
+
+            logger.debug(
+                "TrendSignal swing magnitude scored: "
+                "classification=%s, score=%.2f.",
+                classification,
+                score,
             )
 
-        return magnitude_scores[classification]		
+            return score
 
+        except Exception:
+            logger.exception(
+                "TrendSignal failed to score swing magnitude."
+            )
+            raise
+
+    # ------------------------------------------------------------------
+    # CALCULATE DIRECTIONAL SCORE
+    # ------------------------------------------------------------------
     def _calculate_directional_score(
         self,
         swing_points: list[dict],
+        calculation_service: CalculationService,
     ) -> dict:
         """
-        Convert directional consistency percentages into a 0-100 score.
+        Calculate a directional score using shared calculation services.
 
-        Rising:  50 + rising_pct / 2
-        Falling: 50 - falling_pct / 2
+        Args:
+            swing_points: List of confirmed swing-point dictionaries used
+                to evaluate the direction and consistency of price movement.
+            calculation_service: Shared CalculationService instance responsible
+                for classifying direction and calculating consistency percentages.
 
-        Mixed, unchanged, and insufficient sequences do not receive
-        a directional score.
+        Returns:
+            dict: Contains:
+                - direction (str): Classified direction of price movement.
+                - score (float | None): Directional score from 0 to 100,
+                  or None when the direction cannot be scored.
+
+        Raises:
+            Exception: Re-raises unexpected calculation errors after logging.
         """
-        direction: str = self._classify_directional_consistency(
-            swing_points
-        )
+        try:
+            # Ask the shared service to classify the confirmed swing sequence.
+            direction: str = (
+                calculation_service.classify_directional_consistency(
+                    swing_points=swing_points,
+                    price_structure_config=self.price_structure_config,
+                )
+            )
 
-        if direction not in ("rising", "falling"):
+            # Mixed, unchanged, or insufficient sequences do not receive
+            # a directional score because there is no established direction.
+            if direction not in ("rising", "falling"):
+                logger.debug(
+                    "TrendSignal directional score unavailable: "
+                    "direction=%s.",
+                    direction,
+                )
+
+                return {
+                    "direction": direction,
+                    "score": None,
+                }
+
+            # Retrieve the directional percentages from the shared service.
+            consistency: dict = (
+                calculation_service.calculate_directional_consistency(
+                    swing_points=swing_points,
+                    price_structure_config=self.price_structure_config,
+                )
+            )
+
+            # Apply the TrendSignal-specific scoring formula.
+            if direction == "rising":
+                percentage: float | None = consistency["rising_pct"]
+
+                score: float | None = (
+                    50 + percentage / 2
+                    if percentage is not None
+                    else None
+                )
+            else:
+                percentage = consistency["falling_pct"]
+
+                score = (
+                    50 - percentage / 2
+                    if percentage is not None
+                    else None
+                )
+
+            logger.debug(
+                "TrendSignal directional score calculated: "
+                "direction=%s, consistency=%s, score=%s.",
+                direction,
+                percentage,
+                score,
+            )
+
             return {
                 "direction": direction,
-                "score": None,
+                "score": score,
             }
 
-        consistency: dict = self._calculate_directional_consistency(
-            swing_points
-        )
-
-        if direction == "rising":
-            score: float = (
-                50 + consistency["rising_pct"] / 2
+        except Exception:
+            logger.exception(
+                "TrendSignal failed to calculate directional score."
             )
-        else:
-            score = (
-                50 - consistency["falling_pct"] / 2
-            )
+            raise
 
-        return {
-            "direction": direction,
-            "score": score,
-        }
-		
-
+    # ------------------------------------------------------------------
+    # CALCULATE PRICE STRUCTURE SCORE
+    # ------------------------------------------------------------------
     def _calculate_price_structure_score(
         self,
         directional: dict,
         magnitude: dict,
     ) -> float | None:
         """
-        Amplify directional conviction according to swing magnitude.
+        Combine directional consistency and swing magnitude into one score.
 
-        Formula:
-            50 + (directional_score - 50) * (magnitude_score / 50)
+        Args:
+            directional: Dictionary containing the directional classification
+                and directional score produced by _calculate_directional_score.
+            magnitude: Dictionary containing the swing-magnitude classification
+                and measurements returned by CalculationService.
 
-        The final score is clamped to the 0-100 range.
-        """
-        directional_score: float | None = directional.get("score")
+        Returns:
+            float | None: Combined price-structure score from 0 to 100,
+                or None when directional or magnitude data is insufficient.
 
-        if directional_score is None:
-            return None
-
-        magnitude_score: float | None = self._score_swing_magnitude(
-            magnitude
-        )
-
-        if magnitude_score is None:
-            return None
-
-        score: float = (
-            50
-            + (directional_score - 50)
-            * (magnitude_score / 50)
-        )
-
-        return max(0.0, min(100.0, score))
-		
-		
-    def _classify_directional_consistency(
-        self,
-        swing_points: list[dict],
-    ) -> str:
-        """
-        Classify swing direction using the configured consistency threshold.
-        """
-        direction: dict = self._analyze_swing_direction(swing_points)
-
-        if direction["direction"] == "insufficient_data":
-            return "insufficient_data"
-
-        if direction["direction"] == "unchanged":
-            return "unchanged"
-
-        comparison_count: int = direction["comparison_count"]
-
-        if comparison_count == 0:
-            return "insufficient_data"
-
-        rising_pct: float = (
-            direction["rising_count"]
-            / comparison_count
-            * 100
-        )
-
-        falling_pct: float = (
-            direction["falling_count"]
-            / comparison_count
-            * 100
-        )
-
-        threshold: int | float = self.price_structure_config.get(
-            "directional_consistency_threshold",
-            75,
-        )
-
-        if (
-            isinstance(threshold, bool)
-            or not isinstance(threshold, (int, float))
-            or not 0 < threshold <= 100
-        ):
-            raise ValueError(
-                "Invalid Price Structure configuration: "
-                "directional_consistency_threshold must be greater "
-                f"than 0 and no greater than 100; received {threshold!r}."
-            )
-
-        if rising_pct >= threshold:
-            return "rising"
-
-        if falling_pct >= threshold:
-            return "falling"
-
-        return "mixed"
-
-    def _classify_price_structure(
-        self,
-        swing_high_points: list[dict],
-        swing_low_points: list[dict],
-    ) -> str:
-        """
-        Classify Price Structure using threshold-based swing directions.
-
-        Bullish: Both highs and lows are rising.
-        Bearish: Both highs and lows are falling.
-        Neutral: Both highs and lows are unchanged.
-        Mixed: Directions conflict or are not established.
-        Insufficient data: Either sequence cannot be evaluated.
-        """
-        high_direction: str = self._classify_directional_consistency(
-            swing_high_points
-        )
-
-        low_direction: str = self._classify_directional_consistency(
-            swing_low_points
-        )
-
-        if (
-            high_direction == "insufficient_data"
-            or low_direction == "insufficient_data"
-        ):
-            return "insufficient_data"
-
-        if high_direction == "rising" and low_direction == "rising":
-            return "bullish"
-
-        if high_direction == "falling" and low_direction == "falling":
-            return "bearish"
-
-        if high_direction == "unchanged" and low_direction == "unchanged":
-            return "neutral"
-
-        return "mixed"
-
-    def evaluate(self, data: dict, context=None) -> dict:
-        """
-        Evaluate broad-market trend using shared SMA calculations
-        and confirmed price-structure evidence.
-
-        SMA calculations use the evaluation-scoped CalculationService
-        and cache supplied through EvaluationContext.
+        Raises:
+            ValueError: If the swing-magnitude classification is invalid.
+            Exception: Re-raises unexpected errors after logging.
         """
         try:
+            directional_score: float | None = directional.get("score")
+
+            # Without an established direction, a combined score is invalid.
+            if directional_score is None:
+                logger.debug(
+                    "Price structure score unavailable: "
+                    "directional score is missing."
+                )
+                return None
+
+            # Convert the shared magnitude classification into a
+            # TrendSignal-specific scoring value.
+            magnitude_score: float | None = self._score_swing_magnitude(
+                magnitude
+            )
+
+            if magnitude_score is None:
+                logger.debug(
+                    "Price structure score unavailable: "
+                    "magnitude score is missing."
+                )
+                return None
+
+            # Amplify or reduce directional conviction according to
+            # the measured magnitude of the confirmed swings.
+            score: float = (
+                50
+                + (directional_score - 50)
+                * (magnitude_score / 50)
+            )
+
+            # Protect the scoring contract from values outside 0-100.
+            score = max(0.0, min(100.0, score))
+
+            logger.debug(
+                "Price structure score calculated: "
+                "directional_score=%.2f, magnitude_score=%.2f, "
+                "final_score=%.2f.",
+                directional_score,
+                magnitude_score,
+                score,
+            )
+
+            return score
+
+        except Exception:
+            logger.exception(
+                "TrendSignal failed to calculate price structure score."
+            )
+            raise
+
+
+
+    # -------------------------------------------------------------------------
+    # Evaluate Market Trend
+    # -------------------------------------------------------------------------
+    def evaluate(self, data: dict, context=None) -> dict:
+        """
+        Evaluate broad-market trend using moving averages and price structure.
+
+        Args:
+            data: Dictionary containing closing-price history under 'closes'
+                and optional OHLC history under 'ohlc'.
+            context: EvaluationContext providing the shared CalculationService,
+                calculation cache, evaluation date, and configured cache TTLs.
+
+        Returns:
+            dict: Trend assessment containing:
+                - status (str): Overall SMA-based trend classification.
+                - proxy (str): Instrument used for trend analysis.
+                - value (float): Latest closing price.
+                - dma50 (float): 50-day simple moving average.
+                - dma200 (float): 200-day simple moving average.
+                - price_structure (dict): Structural classification, score,
+                  confirmed swing highs, and confirmed swing lows.
+                - evidence (dict): Raw inputs, calculated values, comparisons,
+                  rule, and explanation.
+
+        Raises:
+            ValueError: If the evaluation context or required price data
+                is missing or invalid.
+            Exception: Re-raises unexpected calculation errors after logging.
+        """
+        try:
+            # Retrieve the market data required for trend evaluation.
             closes = data.get("closes")
             ohlc = data.get("ohlc")
 
             if context is None:
                 raise ValueError(
                     "TrendSignal requires an EvaluationContext "
-                    "for shared SMA calculations."
+                    "for shared calculations."
                 )
 
             if not isinstance(closes, pd.DataFrame) or closes.empty:
@@ -363,6 +330,7 @@ class TrendSignal(MarketSignal):
 
             current = float(prices.iloc[-1])
 
+            # Reuse the evaluation-scoped calculation service and cache.
             calculation_service = context.calculation_service
             cache = context.cache
             as_of_date = context.as_of_date
@@ -394,8 +362,7 @@ class TrendSignal(MarketSignal):
                 "TrendSignal failed to calculate moving averages."
             )
             raise
-			
-        # Use the OHLC data prepared by MarketPhaseDetector.
+
         # Missing OHLC data disables Price Structure analysis only.
         ohlc_data = ohlc
 
@@ -408,6 +375,8 @@ class TrendSignal(MarketSignal):
             dma200_value,
         )
 
+        # Classify the broad-market trend using the latest price
+        # relative to both moving averages.
         if min(dma50_value, dma200_value) <= current <= max(
             dma50_value,
             dma200_value,
@@ -418,8 +387,7 @@ class TrendSignal(MarketSignal):
         else:
             status = "bearish"
 
-
-        # Price Structure Analysis
+        # Initialize Price Structure results.
         price_structure_status: str = "insufficient_data"
         price_structure_score: float | None = None
 
@@ -428,104 +396,130 @@ class TrendSignal(MarketSignal):
             "swing_lows": [],
         }
 
-        if ohlc_data is not None:
-            # Delegate pivot identification to the shared calculation service.
-            # Pass this signal's YAML settings without changing shared state.
-			# A pivot is a price point where the market temporarily changes direction. It helps identify the structure of an upward or downward trend.
-			# There are two types:
-            #      1. Swing high (pivot high). A swing high occurs when a trading day's high is higher than the highs of the surrounding trading days.
-            # For example, using your intended five-day method:
-            #      - The day's high must be higher than the highs of the five trading days before it.
-            #      - It must also be higher than the highs of the five trading days after it.
-            # That identifies a confirmed swing high.
-            #
-            #      2. Swing low (pivot low). A swing low occurs when a trading day's low is lower than the lows of the five trading days before and after it.
-            #			
-            pivots = calculation_service.calculate_pivots(
-                ohlc=ohlc_data,
-                price_structure_config=self.price_structure_config,
-            )
+        # Initialize independent Break of Structure (BoS) and Change of Character (CHoCH) events.
+        structure_breaks: dict = {
+            "bos": None,
+            "choch": None,
+        }
 
-            # Verify that enough swing points exist.
-            if calculation_service.has_sufficient_swing_points(
-				pivots=pivots,
-				price_structure_config=self.price_structure_config,
-			):
-                # Price Structure classification:
-                #
-                # Value               Meaning
-                # ------------------  ------------------------------------------
-                # bullish             Both swing highs and lows have at least
-                #                     75% rising movements.
-                # bearish             Both swing highs and lows have at least
-                #                     75% falling movements.
-                # neutral             Both swing highs and lows are unchanged.
-                # mixed               Highs and lows conflict, or neither
-                #                     establishes direction at the 75% threshold.
-                # insufficient_data  Either swing sequence cannot be evaluated.
-                price_structure_status = self._classify_price_structure(
-                    pivots["swing_highs"],
-                    pivots["swing_lows"],
+        # Price Structure requires OHLC data to identify confirmed pivots.
+        if ohlc_data is not None:
+            try:
+                # Identify confirmed swing highs and lows.
+                # Signal-specific settings are passed without modifying
+                # the shared CalculationService configuration.
+                pivots = calculation_service.calculate_pivots(
+                    ohlc=ohlc_data,
+                    price_structure_config=self.price_structure_config,
                 )
 
-                # Calculate a score only when both swing sequences agree
-                # on an established bullish or bearish direction.
-                if price_structure_status in ("bullish", "bearish"):
-                    high_directional: dict = (
-                        self._calculate_directional_score(
-                            pivots["swing_highs"]
-                        )
-                    )
-                    low_directional: dict = (
-                        self._calculate_directional_score(
-                            pivots["swing_lows"]
-                        )
-                    )
-
-                    # Calculate swing magnitude through the shared
-                    # calculation service for consistent structural analysis.
-                    high_magnitude: dict = (
-                        calculation_service.calculate_swing_magnitude(
-                            swing_points=pivots["swing_highs"],
-                            price_structure_config=self.price_structure_config,
-                        )
-                    )
-                    low_magnitude: dict = (
-                        calculation_service.calculate_swing_magnitude(
-                            swing_points=pivots["swing_lows"],
+                # Verify that enough confirmed swing points exist.
+                if calculation_service.has_sufficient_swing_points(
+                    pivots=pivots,
+                    price_structure_config=self.price_structure_config,
+                ):
+                    # Delegate structural classification to the shared service.
+                    # Both swing highs and swing lows determine the result.
+                    price_structure_status = (
+                        calculation_service.classify_price_structure(
+                            swing_high_points=pivots["swing_highs"],
+                            swing_low_points=pivots["swing_lows"],
                             price_structure_config=self.price_structure_config,
                         )
                     )
 
-                    high_score: float | None = (
-                        self._calculate_price_structure_score(
+                    # Calculate a score only for established bullish or bearish
+                    # structures. Mixed and neutral structures remain unscored.
+                    if price_structure_status in ("bullish", "bearish"):
+                        high_directional = (
+                            self._calculate_directional_score(
+                                swing_points=pivots["swing_highs"],
+                                calculation_service=calculation_service,
+                            )
+                        )
+
+                        low_directional = (
+                            self._calculate_directional_score(
+                                swing_points=pivots["swing_lows"],
+                                calculation_service=calculation_service,
+                            )
+                        )
+
+                        # Calculate swing magnitude through the shared service.
+                        high_magnitude = (
+                            calculation_service.calculate_swing_magnitude(
+                                swing_points=pivots["swing_highs"],
+                                price_structure_config=self.price_structure_config,
+                            )
+                        )
+
+                        low_magnitude = (
+                            calculation_service.calculate_swing_magnitude(
+                                swing_points=pivots["swing_lows"],
+                                price_structure_config=self.price_structure_config,
+                            )
+                        )
+
+                        # Combine directional consistency and magnitude.
+                        high_score = self._calculate_price_structure_score(
                             high_directional,
                             high_magnitude,
                         )
-                    )
-                    low_score: float | None = (
-                        self._calculate_price_structure_score(
+
+                        low_score = self._calculate_price_structure_score(
                             low_directional,
                             low_magnitude,
                         )
+
+                        # Give swing highs and lows equal weight.
+                        if high_score is not None and low_score is not None:
+                            price_structure_score = (
+                                high_score + low_score
+                            ) / 2
+
+                else:
+                    logger.info(
+                        "Price Structure analysis unavailable: "
+                        "insufficient confirmed swing points. "
+                        "swing_highs=%d, swing_lows=%d.",
+                        len(pivots["swing_highs"]),
+                        len(pivots["swing_lows"]),
                     )
 
-                    # Both swing sequences receive equal weight.
-                    if high_score is not None and low_score is not None:
-                        price_structure_score = (
-                            high_score + low_score
-                        ) / 2
-
-            else:
-                logger.info(
-                    "Price Structure analysis unavailable: "
-                    "insufficient confirmed swing points. "
-                    "swing_highs=%d, swing_lows=%d.",
-                    len(pivots["swing_highs"]),
-                    len(pivots["swing_lows"]),
+                # Detect BoS and CHoCH only when an established directional
+                # structure exists. Event detection does not affect scoring.
+                if price_structure_status in ("bullish", "bearish"):
+                    structure_breaks = (
+                        calculation_service.detect_structure_breaks(
+                            ohlc=ohlc_data,
+                            pivots=pivots,
+                            price_structure=price_structure_status,
+                            price_structure_config=self.price_structure_config,
+                        )
+                    )
+            except Exception:
+                logger.exception(
+                    "TrendSignal failed during Price Structure analysis."
                 )
+                raise
 
+        else:
+            logger.info(
+                "Price Structure analysis skipped: OHLC data is unavailable "
+                "for %s.",
+                self.proxy,
+            )
 
+        logger.debug(
+            "Trend evaluation completed: symbol=%s, status=%s, "
+            "price_structure=%s, price_structure_score=%s.",
+            self.proxy,
+            status,
+            price_structure_status,
+            price_structure_score,
+        )
+
+        # Return the established result structure and evidence.
         return {
             "status": status,
             "proxy": self.proxy,
@@ -534,10 +528,11 @@ class TrendSignal(MarketSignal):
             "dma200": dma200_value,
             "price_structure": {
                 "status": price_structure_status,
-				"score": price_structure_score,
+                "score": price_structure_score,
                 "swing_highs": pivots["swing_highs"],
                 "swing_lows": pivots["swing_lows"],
-            },			
+                "structure_breaks": structure_breaks,
+            },
             "evidence": {
                 "raw_inputs": {
                     "current": current,
