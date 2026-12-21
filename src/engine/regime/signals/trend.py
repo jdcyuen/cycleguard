@@ -27,7 +27,11 @@ class TrendSignal(MarketSignal):
         self.price_structure_config = self.config.get(
             "price_structure",
             {},
-        )		
+        )
+        self.adx_config = self.config.get(
+            "adx",
+            {},
+        )
 
     @property
     def name(self) -> str:
@@ -366,6 +370,61 @@ class TrendSignal(MarketSignal):
         # Missing OHLC data disables Price Structure analysis only.
         ohlc_data = ohlc
 
+        # ADX measures trend strength independently of trend direction.
+        adx_result = {
+            "value": None,
+            "plus_di": None,
+            "minus_di": None,
+            "strength": "insufficient_data",
+        }
+
+        if (
+            isinstance(ohlc_data, pd.DataFrame)
+            and not ohlc_data.empty
+        ):
+            adx_period = self.adx_config.get("period", 14)
+            adx_ttl = context.get_ttl_seconds("adx")
+
+            valid_ohlc = ohlc_data.dropna(
+                subset=["high", "low", "close"]
+            )
+
+            if len(valid_ohlc) >= 2 * adx_period:
+                try:
+                    values = calculation_service.calculate_adx(
+                        ohlc=ohlc_data,
+                        period=adx_period,
+                        symbol=self.proxy,
+                        as_of_date=as_of_date,
+                        cache=cache,
+                        ttl_seconds=adx_ttl,
+                    )
+
+                    adx_value = values["adx"]
+
+                    if adx_value < 20:
+                        strength = "weak"
+                    elif adx_value < 25:
+                        strength = "developing"
+                    elif adx_value <= 40:
+                        strength = "strong"
+                    else:
+                        strength = "very_strong"
+
+                    adx_result = {
+                        "value": adx_value,
+                        "plus_di": values["plus_di"],
+                        "minus_di": values["minus_di"],
+                        "strength": strength,
+                    }
+
+                except (ValueError, TypeError, KeyError):
+                    logger.exception(
+                        "ADX calculation unavailable for %s; "
+                        "continuing with the moving-average trend.",
+                        self.proxy,
+                    )
+
         logger.debug(
             "Trend SMA calculations completed: symbol=%s, "
             "current=%.4f, SMA50=%.4f, SMA200=%.4f.",
@@ -526,6 +585,7 @@ class TrendSignal(MarketSignal):
             "value": current,
             "dma50": dma50_value,
             "dma200": dma200_value,
+			"adx": adx_result,
             "price_structure": {
                 "status": price_structure_status,
                 "score": price_structure_score,
@@ -540,6 +600,10 @@ class TrendSignal(MarketSignal):
                 "calculated_values": {
                     "dma50": dma50_value,
                     "dma200": dma200_value,
+                    "adx": adx_result["value"],
+                    "plus_di": adx_result["plus_di"],
+                    "minus_di": adx_result["minus_di"],
+                    "adx_strength": adx_result["strength"],
                 },
                 "comparison": {
                     "proxy": self.proxy,

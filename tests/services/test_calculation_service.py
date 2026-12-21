@@ -193,3 +193,255 @@ def test_rejects_invalid_inputs(
             prices, period, symbol, date(2026, 12, 18),
             price_basis, cache, ttl,
         )
+
+@pytest.mark.parametrize(
+    "direction, expected_di",
+    [
+        ("bullish", "plus_di"),
+        ("bearish", "minus_di"),
+    ],
+)
+def test_calculates_adx_for_strong_trends(
+    service: CalculationService,
+    cache: dict,
+    direction: str,
+    expected_di: str,
+) -> None:
+    dates = pd.bdate_range("2026-01-01", periods=40)
+
+    if direction == "bullish":
+        close = pd.Series(
+            [100.0 + i for i in range(40)],
+            index=dates,
+        )
+    else:
+        close = pd.Series(
+            [200.0 - i for i in range(40)],
+            index=dates,
+        )
+
+    ohlc = pd.DataFrame(
+        {
+            "high": close + 1.0,
+            "low": close - 1.0,
+            "close": close,
+        }
+    )
+
+    result = service.calculate_adx(
+        ohlc=ohlc,
+        period=14,
+        symbol="^GSPC",
+        as_of_date=date(2026, 12, 18),
+        cache=cache,
+        ttl_seconds=1800,
+    )
+
+    assert set(result) == {"adx", "plus_di", "minus_di"}
+    assert result["adx"] > 25.0
+    assert result[expected_di] > 0.0
+
+    opposite_di = "minus_di" if expected_di == "plus_di" else "plus_di"
+    assert result[opposite_di] == pytest.approx(0.0)
+
+def test_adx_reuses_cached_result(
+    service: CalculationService,
+    cache: dict,
+) -> None:
+    dates = pd.bdate_range("2026-01-01", periods=40)
+    close = pd.Series(
+        [100.0 + i for i in range(40)],
+        index=dates,
+    )
+    ohlc = pd.DataFrame({
+        "high": close + 1.0,
+        "low": close - 1.0,
+        "close": close,
+    })
+
+    kwargs = {
+        "ohlc": ohlc,
+        "period": 14,
+        "symbol": "^GSPC",
+        "as_of_date": date(2026, 12, 18),
+        "cache": cache,
+        "ttl_seconds": 1800,
+    }
+
+    first_result = service.calculate_adx(**kwargs)
+    second_result = service.calculate_adx(**kwargs)
+
+    assert first_result == second_result
+    assert len(cache) == 1
+
+
+def test_adx_zero_ttl_does_not_cache(
+    service: CalculationService,
+    cache: dict,
+) -> None:
+    dates = pd.bdate_range("2026-01-01", periods=40)
+    close = pd.Series(
+        [100.0 + i for i in range(40)],
+        index=dates,
+    )
+    ohlc = pd.DataFrame({
+        "high": close + 1.0,
+        "low": close - 1.0,
+        "close": close,
+    })
+
+    result = service.calculate_adx(
+        ohlc,
+        14,
+        "^GSPC",
+        date(2026, 12, 18),
+        cache,
+        0,
+    )
+
+    assert result["adx"] > 0.0
+    assert cache == {}
+
+def test_adx_rejects_insufficient_history(
+    service: CalculationService,
+    cache: dict,
+) -> None:
+    dates = pd.bdate_range("2026-01-01", periods=20)
+    close = pd.Series(
+        [100.0 + i for i in range(20)],
+        index=dates,
+    )
+    ohlc = pd.DataFrame({
+        "high": close + 1.0,
+        "low": close - 1.0,
+        "close": close,
+    })
+
+    with pytest.raises(ValueError, match="Insufficient OHLC history"):
+        service.calculate_adx(
+            ohlc,
+            14,
+            "^GSPC",
+            date(2026, 12, 18),
+            cache,
+            1800,
+        )
+
+def test_adx_accepts_minimum_required_history(
+    service: CalculationService,
+    cache: dict,
+) -> None:
+    dates = pd.bdate_range("2026-01-01", periods=28)
+    close = pd.Series(
+        [100.0 + i for i in range(28)],
+        index=dates,
+    )
+    ohlc = pd.DataFrame({
+        "high": close + 1.0,
+        "low": close - 1.0,
+        "close": close,
+    })
+
+    result = service.calculate_adx(
+        ohlc,
+        14,
+        "^GSPC",
+        date(2026, 12, 18),
+        cache,
+        1800,
+    )
+
+    assert set(result) == {"adx", "plus_di", "minus_di"}
+    assert all(pd.notna(value) for value in result.values())
+
+@pytest.mark.parametrize(
+    "period, ttl, symbol",
+    [
+        (0, 1800, "^GSPC"),
+        (-1, 1800, "^GSPC"),
+        (14, -1, "^GSPC"),
+        (14, 1800, ""),
+    ],
+)
+def test_adx_rejects_invalid_inputs(
+    service: CalculationService,
+    cache: dict,
+    period: int,
+    ttl: int,
+    symbol: str,
+) -> None:
+    dates = pd.bdate_range("2026-01-01", periods=40)
+    close = pd.Series(
+        [100.0 + i for i in range(40)],
+        index=dates,
+    )
+    ohlc = pd.DataFrame({
+        "high": close + 1.0,
+        "low": close - 1.0,
+        "close": close,
+    })
+
+    with pytest.raises(ValueError):
+        service.calculate_adx(
+            ohlc,
+            period,
+            symbol,
+            date(2026, 12, 18),
+            cache,
+            ttl,
+        )
+
+
+@pytest.mark.parametrize(
+    "ohlc",
+    [
+        pd.DataFrame(),
+        pd.DataFrame({"high": [101.0], "low": [99.0]}),
+    ],
+)
+def test_adx_rejects_invalid_ohlc_columns(
+    service: CalculationService,
+    cache: dict,
+    ohlc: pd.DataFrame,
+) -> None:
+    with pytest.raises(ValueError):
+        service.calculate_adx(
+            ohlc,
+            14,
+            "^GSPC",
+            date(2026, 12, 18),
+            cache,
+            1800,
+        )
+
+def test_adx_returns_zero_for_flat_market(
+    service: CalculationService,
+    cache: dict,
+) -> None:
+    """Verify a flat market produces zero ADX and directional indicators."""
+    dates = pd.bdate_range(
+        end="2026-12-18",
+        periods=60,
+    )
+
+    ohlc = pd.DataFrame(
+        {
+            "high": [100.0] * 60,
+            "low": [100.0] * 60,
+            "close": [100.0] * 60,
+        },
+        index=dates,
+    )
+
+    result = service.calculate_adx(
+        ohlc=ohlc,
+        period=14,
+        symbol="^GSPC",
+        as_of_date=date(2026, 12, 18),
+        cache=cache,
+        ttl_seconds=1800,
+    )
+
+    assert result["adx"] == pytest.approx(0.0)
+    assert result["plus_di"] == pytest.approx(0.0)
+    assert result["minus_di"] == pytest.approx(0.0)

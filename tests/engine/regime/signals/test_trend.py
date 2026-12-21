@@ -49,6 +49,41 @@ def make_trend_data(
         "ohlc": pd.DataFrame(),
     }
 
+def make_trend_ohlc(
+    periods: int = 250,
+    direction: str = "bullish",
+) -> pd.DataFrame:
+    """
+    Create synthetic OHLC data for ADX testing.
+
+    Args:
+        periods: Number of trading observations.
+        direction: Direction of the price series ("bullish" or "bearish").
+
+    Returns:
+        DataFrame containing high, low, and close columns.
+    """
+    dates = pd.bdate_range(
+        end="2026-12-18",
+        periods=periods,
+    )
+
+    if direction == "bullish":
+        close = [100.0 + i for i in range(periods)]
+    elif direction == "bearish":
+        close = [max(100.0 - (i * 0.2), 1.0) for i in range(periods)]
+    else:
+        raise ValueError(f"Unsupported direction: {direction}")
+
+    return pd.DataFrame(
+        {
+            "high": [value + 1.0 for value in close],
+            "low": [value - 1.0 for value in close],
+            "close": close,
+        },
+        index=dates,
+    )
+
 def test_trend_signal_bullish():
     signal = TrendSignal()
     data = make_trend_data(current=105.0)
@@ -111,7 +146,7 @@ def test_trend_signal_neutral_between_moving_averages():
 
     assert result["status"] == "neutral"
     assert result["dma50"] == pytest.approx(109.9)
-    assert result["dma200"] == pytest.approx(104.975) 
+    assert result["dma200"] == pytest.approx(104.975)
 
 def test_trend_signal_uses_configured_proxy():
     signal = TrendSignal(
@@ -184,7 +219,7 @@ def test_trend_signal_why_explains_status():
     assert "50-day SMA is 100.1" in why
     assert "200-day SMA is 100.025" in why
     assert "price is bullish" in why
-	
+
 def test_trend_signal_uses_closing_price_history():
     signal = TrendSignal(
         {
@@ -207,7 +242,7 @@ def test_trend_signal_uses_closing_price_history():
     assert result["status"] == "bullish"
     assert result["dma50"] == pytest.approx(218.0)
     assert result["dma200"] == pytest.approx(129.5)
-	
+
 def test_trend_signal_identifies_pivot_high():
     signal = TrendSignal({
         "price_structure": {
@@ -266,7 +301,7 @@ def test_trend_signal_identifies_pivot_low():
     assert result["swing_lows"][0]["price"] == 90
     assert result["swing_lows"][0]["date"] == ohlc.index[2]
     assert result["swing_lows"][0]["confirmation_date"] == ohlc.index[4]
-	
+
 
 def test_trend_signal_requires_two_subsequent_days_for_confirmation():
     signal = TrendSignal({
@@ -293,7 +328,7 @@ def test_trend_signal_requires_two_subsequent_days_for_confirmation():
 	)
 
     assert result["swing_highs"] == []
-	
+
 
 def test_trend_signal_excludes_unconfirmed_pivot_at_end():
     signal = TrendSignal({
@@ -321,7 +356,7 @@ def test_trend_signal_excludes_unconfirmed_pivot_at_end():
 
     assert result["swing_highs"] == []
     assert result["swing_lows"] == []
-	
+
 
 def test_trend_signal_returns_empty_pivots_with_insufficient_history():
     signal = TrendSignal({
@@ -378,7 +413,7 @@ def test_trend_signal_returns_empty_pivots_when_ohlc_columns_are_missing():
         "swing_highs": [],
         "swing_lows": [],
     }
-	
+
 def test_trend_signal_returns_empty_pivots_for_empty_ohlc():
     signal = TrendSignal({
         "price_structure": {
@@ -400,7 +435,7 @@ def test_trend_signal_returns_empty_pivots_for_empty_ohlc():
         "swing_highs": [],
         "swing_lows": [],
     }
-	
+
 def test_trend_signal_rejects_invalid_pivot_days():
     signal = TrendSignal({
         "price_structure": {
@@ -424,7 +459,7 @@ def test_trend_signal_rejects_invalid_pivot_days():
 			ohlc=ohlc,
 			price_structure_config=signal.price_structure_config,
 		)
-		
+
 def test_trend_signal_rejects_invalid_confirmation_days():
     signal = TrendSignal({
         "price_structure": {
@@ -448,7 +483,7 @@ def test_trend_signal_rejects_invalid_confirmation_days():
 			ohlc=ohlc,
 			price_structure_config=signal.price_structure_config,
 		)
-		
+
 def test_trend_signal_rejects_invalid_lookback_days():
     signal = TrendSignal({
         "price_structure": {
@@ -472,7 +507,7 @@ def test_trend_signal_rejects_invalid_lookback_days():
 			ohlc=ohlc,
 			price_structure_config=signal.price_structure_config,
 		)
-		
+
 def test_trend_signal_accepts_sufficient_swing_points():
     signal = TrendSignal({
         "price_structure": {
@@ -497,7 +532,7 @@ def test_trend_signal_accepts_sufficient_swing_points():
         pivots=pivots,
         price_structure_config=signal.price_structure_config,
     ) is True
-	
+
 def test_trend_signal_rejects_insufficient_swing_lows():
     signal = TrendSignal({
         "price_structure": {
@@ -521,7 +556,7 @@ def test_trend_signal_rejects_insufficient_swing_lows():
         pivots=pivots,
         price_structure_config=signal.price_structure_config,
     ) is False
-	
+
 def test_trend_signal_rejects_insufficient_swing_highs():
     signal = TrendSignal({
         "price_structure": {
@@ -544,8 +579,8 @@ def test_trend_signal_rejects_insufficient_swing_highs():
     assert make_evaluation_context().calculation_service.has_sufficient_swing_points(
         pivots=pivots,
         price_structure_config=signal.price_structure_config,
-    ) is False	
-	
+    ) is False
+
 def test_trend_signal_rejects_invalid_minimum_swing_points():
     signal = TrendSignal({
         "price_structure": {
@@ -563,7 +598,7 @@ def test_trend_signal_rejects_invalid_minimum_swing_points():
             pivots=pivots,
             price_structure_config=signal.price_structure_config,
         )
-		
+
 def test_trend_signal_identifies_rising_swing_highs():
     signal = TrendSignal()
 
@@ -605,7 +640,7 @@ def test_trend_signal_identifies_falling_swing_lows():
         "falling_count": 2,
         "comparison_count": 2,
     }
-	
+
 def test_trend_signal_identifies_mixed_swing_direction():
     signal = TrendSignal()
 
@@ -626,7 +661,7 @@ def test_trend_signal_identifies_mixed_swing_direction():
         "falling_count": 1,
         "comparison_count": 2,
     }
-	
+
 def test_trend_signal_treats_unchanged_swing_prices_as_mixed():
     signal = TrendSignal()
 
@@ -647,7 +682,7 @@ def test_trend_signal_treats_unchanged_swing_prices_as_mixed():
         "falling_count": 0,
         "comparison_count": 2,
     }
-	
+
 def test_trend_signal_classifies_rising_highs_and_lows_as_bullish():
     signal = TrendSignal()
 
@@ -671,7 +706,7 @@ def test_trend_signal_classifies_rising_highs_and_lows_as_bullish():
     )
 
     assert result == "bullish"
-	
+
 def test_trend_signal_classifies_falling_highs_and_lows_as_bearish():
     signal = TrendSignal()
 
@@ -696,7 +731,7 @@ def test_trend_signal_classifies_falling_highs_and_lows_as_bearish():
     )
 
     assert result == "bearish"
-	
+
 def test_trend_signal_classifies_unchanged_highs_and_lows_as_neutral():
     signal = TrendSignal()
 
@@ -721,7 +756,7 @@ def test_trend_signal_classifies_unchanged_highs_and_lows_as_neutral():
     )
 
     assert result == "neutral"
-	
+
 def test_trend_signal_classifies_conflicting_highs_and_lows_as_mixed():
     signal = TrendSignal()
 
@@ -746,7 +781,7 @@ def test_trend_signal_classifies_conflicting_highs_and_lows_as_mixed():
     )
 
     assert result == "mixed"
-	
+
 def test_trend_signal_classifies_mixed_swing_highs_as_mixed():
     signal = TrendSignal()
 
@@ -770,7 +805,7 @@ def test_trend_signal_classifies_mixed_swing_highs_as_mixed():
     )
 
     assert result == "mixed"
-	
+
 def test_trend_signal_calculates_75_percent_rising_consistency():
     signal = TrendSignal()
 
@@ -791,7 +826,7 @@ def test_trend_signal_calculates_75_percent_rising_consistency():
         "rising_pct": 75.0,
         "falling_pct": 25.0,
     }
-	
+
 def test_trend_signal_calculates_75_percent_falling_consistency():
     signal = TrendSignal()
 
@@ -812,7 +847,7 @@ def test_trend_signal_calculates_75_percent_falling_consistency():
         "rising_pct": 25.0,
         "falling_pct": 75.0,
     }
-	
+
 def test_trend_signal_calculates_equal_directional_consistency():
     signal = TrendSignal()
 
@@ -833,7 +868,7 @@ def test_trend_signal_calculates_equal_directional_consistency():
         "rising_pct": 50.0,
         "falling_pct": 50.0,
     }
-	
+
 def test_trend_signal_returns_none_consistency_with_insufficient_points():
     signal = TrendSignal()
 
@@ -850,7 +885,7 @@ def test_trend_signal_returns_none_consistency_with_insufficient_points():
         "rising_pct": None,
         "falling_pct": None,
     }
-	
+
 def test_classify_directional_consistency_at_rising_threshold():
     signal = TrendSignal({
         "price_structure": {
@@ -875,7 +910,7 @@ def test_classify_directional_consistency_at_rising_threshold():
         )
         == "rising"
     )
-	
+
 def test_classify_directional_consistency_at_falling_threshold():
     signal = TrendSignal({
         "price_structure": {
@@ -899,7 +934,7 @@ def test_classify_directional_consistency_at_falling_threshold():
         )
         == "falling"
     )
-	
+
 def test_classify_directional_consistency_below_threshold():
     signal = TrendSignal({
         "price_structure": {
@@ -924,7 +959,7 @@ def test_classify_directional_consistency_below_threshold():
         )
         == "mixed"
     )
-	
+
 def test_classify_directional_consistency_just_below_threshold():
     signal = TrendSignal({
         "price_structure": {
@@ -954,8 +989,8 @@ def test_classify_directional_consistency_just_below_threshold():
             },
         )
         == "mixed"
-    )	
-	
+    )
+
 def test_classify_directional_consistency_with_insufficient_data():
     signal = TrendSignal({
         "price_structure": {
@@ -976,7 +1011,7 @@ def test_classify_directional_consistency_with_insufficient_data():
         )
         == "insufficient_data"
     )
-	
+
 def test_calculate_swing_magnitude_very_small():
     calculation_service = make_evaluation_context().calculation_service
 
@@ -1078,7 +1113,7 @@ def test_calculate_swing_magnitude_rejects_zero_price():
             {"price": 100.0},
             {"price": 0.0},
         ])
-		
+
 def test_calculate_swing_magnitude_at_0_5_percent():
     calculation_service = make_evaluation_context().calculation_service
 
@@ -1125,7 +1160,7 @@ def test_calculate_swing_magnitude_at_5_percent():
 
     assert result["average_magnitude_pct"] == 5.0
     assert result["classification"] == "large"
-	
+
 def test_calculate_directional_score_for_rising_swings():
     signal = TrendSignal({
         "price_structure": {
@@ -1205,7 +1240,7 @@ def test_calculate_directional_score_returns_none_for_unchanged_swings():
 
     assert result["direction"] == "unchanged"
     assert result["score"] is None
-	
+
 @pytest.mark.parametrize(
     ("classification", "expected_score"),
     [
@@ -1249,7 +1284,7 @@ def test_score_swing_magnitude_rejects_invalid_classification():
         signal._score_swing_magnitude({
             "classification": "unknown",
         })
-		
+
 
 @pytest.mark.parametrize(
     ("directional_score", "magnitude_classification", "expected_score"),
@@ -1312,8 +1347,8 @@ def test_calculate_price_structure_score_returns_none_for_insufficient_magnitude
     )
 
     assert result is None
-	
-	
+
+
 
 def test_evaluate_returns_equal_weighted_price_structure_score(monkeypatch):
     signal = TrendSignal({
@@ -1471,3 +1506,71 @@ def test_evaluate_returns_no_price_structure_score_with_insufficient_swings(
     assert price_structure["status"] == "insufficient_data"
     assert price_structure["score"] is None
 
+@pytest.mark.parametrize(
+    ("direction", "expected_status"),
+    [
+        ("bullish", "bullish"),
+        ("bearish", "bearish"),
+    ],
+)
+def test_adx_measures_strength_independently_of_direction(
+    direction: str,
+    expected_status: str,
+) -> None:
+    """Verify ADX measures trend strength without determining direction."""
+    data = make_trend_data()
+    ohlc = make_trend_ohlc(direction=direction)
+
+    data["ohlc"] = ohlc
+    data["closes"]["SPY"] = ohlc["close"].values
+
+    signal = TrendSignal({
+        "inputs": ["SPY"],
+        "adx": {"period": 14},
+    })
+
+    result = signal.evaluate(
+        data=data,
+        context=make_evaluation_context(),
+    )
+
+    assert result["status"] == expected_status
+    assert result["adx"]["value"] is not None
+    assert result["adx"]["value"] > 25
+    assert result["adx"]["strength"] in ("strong", "very_strong")
+    assert result["adx"]["plus_di"] is not None
+    assert result["adx"]["minus_di"] is not None
+
+def test_adx_failure_does_not_prevent_trend_evaluation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify ADX failure does not interrupt moving-average classification."""
+    data = make_trend_data()
+    ohlc = make_trend_ohlc(direction="bullish")
+
+    data["ohlc"] = ohlc
+    data["closes"]["SPY"] = ohlc["close"].values
+
+    signal = TrendSignal({
+        "inputs": ["SPY"],
+        "adx": {"period": 14},
+    })
+
+    def fail_adx(*args: object, **kwargs: object) -> dict[str, float]:
+        raise ValueError("Simulated ADX calculation failure.")
+    context = make_evaluation_context()
+
+    monkeypatch.setattr(
+        context.calculation_service,
+        "calculate_adx",
+        fail_adx,
+    )
+
+    result = signal.evaluate(
+        data=data,
+        context=context,
+    )
+
+    assert result["status"] == "bullish"
+    assert result["adx"]["value"] is None
+    assert result["adx"]["strength"] == "insufficient_data"
