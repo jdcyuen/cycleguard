@@ -417,7 +417,7 @@ class ConfigLoader:
     # YAML LOADER
     # -----------------------------
     def _load_yaml(self, path: str) -> Dict[str, Any]:
-        with open(path, "r") as f:
+        with open(path, "r", encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
 
     # -----------------------------

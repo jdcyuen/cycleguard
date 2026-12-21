@@ -1450,6 +1450,34 @@ def test_evaluate_returns_no_price_structure_score_for_conflicting_swings(
         lambda ohlc, price_structure_config=None: pivots,
     )
 
+    detected_breaks = {
+        "bos": None,
+        "choch": {
+            "direction": "bearish",
+            "level": 104.0,
+            "pivot_date": "2026-12-10",
+            "break_date": "2026-12-15",
+            "close": 102.0,
+        },
+    }
+
+    detection_calls = []
+
+    def mock_detect_structure_breaks(
+        ohlc,
+        pivots,
+        price_structure,
+        price_structure_config=None,
+    ):
+        detection_calls.append(price_structure)
+        return detected_breaks
+
+    monkeypatch.setattr(
+        context.calculation_service,
+        "detect_structure_breaks",
+        mock_detect_structure_breaks,
+    )
+
     data = make_trend_data(current=600.0)
 
     result = signal.evaluate(
@@ -1461,7 +1489,10 @@ def test_evaluate_returns_no_price_structure_score_for_conflicting_swings(
 
     assert price_structure["status"] == "mixed"
     assert price_structure["score"] is None
-
+    assert detection_calls == ["mixed"]
+    assert price_structure["structure_breaks"]["choch"] == (
+        detected_breaks["choch"]
+    )
 def test_evaluate_returns_no_price_structure_score_with_insufficient_swings(
     monkeypatch,
 ):

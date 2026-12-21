@@ -545,17 +545,18 @@ class TrendSignal(MarketSignal):
                         len(pivots["swing_lows"]),
                     )
 
-                # Detect BoS and CHoCH only when an established directional
-                # structure exists. Event detection does not affect scoring.
-                if price_structure_status in ("bullish", "bearish"):
-                    structure_breaks = (
-                        calculation_service.detect_structure_breaks(
-                            ohlc=ohlc_data,
-                            pivots=pivots,
-                            price_structure=price_structure_status,
-                            price_structure_config=self.price_structure_config,
-                        )
+                # Detect historical BoS and CHoCH whenever sufficient
+                # swing points exist. The analyzer evaluates historical
+                # direction independently of the current classification.
+                # Event detection does not affect scoring.
+                structure_breaks = (
+                    calculation_service.detect_structure_breaks(
+                        ohlc=ohlc_data,
+                        pivots=pivots,
+                        price_structure=price_structure_status,
+                        price_structure_config=self.price_structure_config,
                     )
+                )
             except Exception:
                 logger.exception(
                     "TrendSignal failed during Price Structure analysis."
@@ -585,7 +586,7 @@ class TrendSignal(MarketSignal):
             "value": current,
             "dma50": dma50_value,
             "dma200": dma200_value,
-			"adx": adx_result,
+            "adx": adx_result,
             "price_structure": {
                 "status": price_structure_status,
                 "score": price_structure_score,
