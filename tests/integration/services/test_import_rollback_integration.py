@@ -147,9 +147,18 @@ def test_import_rollback_can_delete_import_history():
         # Cleanup
         # -----------------------------------------------------
 
-        if account_id is not None:
-            try:
-                with conn.cursor() as cur:
+        try:
+            with conn.cursor() as cur:
+                if import_history_id is not None:
+                    cur.execute(
+                        """
+                        DELETE FROM cycleguard.import_history
+                        WHERE id = %s
+                        """,
+                        (import_history_id,),
+                    )
+
+                if account_id is not None:
                     cur.execute(
                         """
                         DELETE FROM cycleguard.accounts
@@ -158,12 +167,14 @@ def test_import_rollback_can_delete_import_history():
                         (account_id,),
                     )
 
-                conn.commit()
+            conn.commit()
 
-            except Exception:
-                conn.rollback()
+        except Exception:
+            conn.rollback()
+            raise
 
-        conn.close()
+        finally:
+            conn.close()
 
 @pytest.mark.integration
 def test_import_rollback_keeps_import_history_by_default():
@@ -298,9 +309,18 @@ def test_import_rollback_keeps_import_history_by_default():
         # Cleanup
         # -----------------------------------------------------
 
-        if account_id is not None:
-            try:
-                with conn.cursor() as cur:
+        try:
+            with conn.cursor() as cur:
+                if import_history_id is not None:
+                    cur.execute(
+                        """
+                        DELETE FROM cycleguard.import_history
+                        WHERE id = %s
+                        """,
+                        (import_history_id,),
+                    )
+
+                if account_id is not None:
                     cur.execute(
                         """
                         DELETE FROM cycleguard.accounts
@@ -309,9 +329,11 @@ def test_import_rollback_keeps_import_history_by_default():
                         (account_id,),
                     )
 
-                conn.commit()
+            conn.commit()
 
-            except Exception:
-                conn.rollback()
+        except Exception:
+            conn.rollback()
+            raise
 
-        conn.close()
+        finally:
+            conn.close()
