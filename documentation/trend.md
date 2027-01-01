@@ -127,3 +127,102 @@ Each rule produces a score between 0 and 100.
 
 No numerical scoring should be implemented until its
 methodology has been documented and reviewed.
+## 9. Historical Validation Methodology
+
+### 9.1 Historical Data Requirements
+
+- Primary market: S&P 500 (`^GSPC`).
+- Use at least 20 years of daily historical data, preferably longer where reliable data is available.
+- Calculate indicators using only information available on each historical evaluation date.
+- Use closing prices as the evaluation reference.
+- Prevent look-ahead bias by excluding future information from historical calculations.
+
+The current two-year Trend calculation history is sufficient for live indicator calculations but not for validating the methodology across different market environments.
+
+### 9.2 Forward-Looking Evaluation Periods
+
+Evaluate each historical Trend score against subsequent market performance.
+
+| Horizon | Trading Days | Purpose |
+|---|---:|---|
+| Short term | 21 | Near-term direction |
+| Medium term | 63 | Intermediate trend |
+| Long term | 126 | Sustained trend |
+
+Measure forward returns, subsequent drawdowns, and volatility.
+
+### 9.3 Market Environments
+
+The historical dataset must include:
+
+- Sustained bull markets.
+- Sustained bear markets.
+- Sideways and range-bound markets.
+- High-volatility selloffs.
+- Market recoveries and trend reversals.
+
+A scoring methodology must not be approved solely because it performs well in one market environment.
+
+### 9.4 Performance Measurements
+
+Evaluate:
+
+1. Relationship between Trend scores and subsequent returns.
+2. Directional accuracy of bullish and bearish classifications.
+3. Ability to identify deteriorating market conditions.
+4. Ability to identify improving market conditions.
+5. Frequency of unnecessary classification changes.
+6. Behavior during significant market drawdowns.
+7. Consistency across all three evaluation horizons.
+
+### 9.5 Weight and Threshold Validation
+
+Test the provisional component weights against reasonable alternatives.
+
+| Component | Initial Weight |
+|---|---:|
+| Moving Averages | 40% |
+| Price Structure | 35% |
+| ADX | 25% |
+
+Evaluate alternative weight combinations without assuming that the initial weights are optimal.
+
+Apply the same process to Moving Average rule weights and Price vs SMA200 thresholds.
+
+### 9.6 Out-of-Sample Testing
+
+Divide historical observations chronologically into:
+
+- Development period: methodology development.
+- Validation period: parameter evaluation.
+- Out-of-sample period: final independent evaluation.
+
+Do not use the out-of-sample period to tune thresholds or weights.
+
+Where practical, use walk-forward validation to evaluate whether results remain consistent as market conditions change.
+
+### 9.7 Acceptance Criteria
+
+A scoring rule or component must not be considered historically validated until:
+
+- Its behavior is explainable.
+- Its results are consistent across different market environments.
+- Its performance is not dependent on a narrow set of dates.
+- Its thresholds and weights demonstrate reasonable stability.
+- Its out-of-sample performance supports its intended purpose.
+
+### 9.8 Validation Objectives
+
+Historical validation must distinguish between two objectives:
+
+**Indicator Validation**
+
+Determine whether each component measures what it is designed to measure.
+
+**Predictive Validation**
+
+Determine whether the combined Trend score provides useful information about subsequent market behavior.
+
+This distinction helps prevent over-optimization and circular validation.
+
+**Status: Approved methodology — implementation pending.**
