@@ -43,12 +43,11 @@ def test_regime_engine_builds_signals_from_config():
 
 
 def test_regime_engine_evaluates_signals_and_classifies():
+    production_config = get_config()["system"]["regime"]["regime_system"]
+
     config = {
         "signals": {
-            "trend": {
-				"class_path": "engine.regime.signals.trend.TrendSignal",
-				"enabled": True,
-			},
+            "trend": production_config["signals"]["trend"],
         },
         "regimes": {
             "RISK_ON": {
@@ -76,7 +75,7 @@ def test_regime_engine_evaluates_signals_and_classifies():
     result = engine.evaluate(
         {
             "closes": pd.DataFrame(
-                {"SPY": prices},
+                {"^GSPC": prices},
                 index=dates,
             ),
             "ohlc": pd.DataFrame(),
@@ -165,12 +164,11 @@ def test_regime_engine_evaluates_all_configured_signals():
     assert "regime" in result
 
 def test_regime_engine_preserves_signal_evidence():
+    production_config = get_config()["system"]["regime"]["regime_system"]
+
     config = {
         "signals": {
-            "trend": {
-				"class_path": "engine.regime.signals.trend.TrendSignal",
-				"enabled": True,
-			},
+            "trend": production_config["signals"]["trend"],
         },
         "regimes": {},
         "fallback_regime": "TRANSITION",
@@ -191,7 +189,7 @@ def test_regime_engine_preserves_signal_evidence():
     result = engine.evaluate(
         {
             "closes": pd.DataFrame(
-                {"SPY": ([100.0] * 249) + [105.0]},
+                {"^GSPC": ([100.0] * 249) + [105.0]},
                 index=dates,
             ),
             "ohlc": pd.DataFrame(),

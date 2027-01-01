@@ -1,5 +1,7 @@
 
+
 import logging
+import math
 
 import pandas as pd
 
@@ -18,6 +20,7 @@ class TrendSignal(MarketSignal):
     def __init__(self, config=None):
         self.config = config or {}
 
+
         inputs = self.config.get(
             "inputs",
             ["SPY"],
@@ -32,6 +35,228 @@ class TrendSignal(MarketSignal):
             "adx",
             {},
         )
+        self.scoring_config: dict = self.config.get(
+            "scoring",
+            {},
+        )
+        if "scoring" in self.config:
+            self._validate_scoring_config()
+
+    # ------------------------------------------------------------------
+    # VALIDATE TREND SCORING CONFIGURATION
+    # ------------------------------------------------------------------
+    def _validate_scoring_config(self) -> None:
+        """
+        Validate the configured Trend component weights.
+
+        The numerical weights must originate from the signal configuration
+        loaded from trend.yaml. TrendSignal does not define default weights.
+
+        Raises:
+            ValueError: If a required component is missing, a weight is
+                invalid, or the component weights do not sum to 1.0.
+            Exception: Re-raises unexpected validation errors after logging.
+        """
+        try:
+            components: dict | None = self.scoring_config.get(
+                "components"
+            )
+
+            # These identifiers represent the required Trend calculations,
+            # not their numerical weights.
+            required_components: tuple[str, ...] = (
+                "moving_averages",
+                "price_structure",
+                "adx",
+            )
+
+            # All three component definitions must be available.
+            if not isinstance(components, dict):
+                raise ValueError(
+                    "Trend scoring requires a components dictionary."
+                )
+
+            weights: list[float] = []
+
+            for component in required_components:
+                settings = components.get(component)
+
+                # Reject missing or malformed component definitions.
+                if not isinstance(settings, dict):
+                    raise ValueError(
+                        f"Missing Trend scoring component: "
+                        f"{component}."
+                    )
+
+                weight = settings.get("weight")
+
+                # Reject non-numeric, negative, and non-finite weights.
+                # Booleans are excluded because Python treats them as integers.
+                if (
+                    isinstance(weight, bool)
+                    or not isinstance(weight, (int, float))
+                    or not math.isfinite(weight)
+                    or weight < 0
+                ):
+                    raise ValueError(
+                        f"Invalid Trend scoring weight for "
+                        f"{component}: {weight!r}."
+                    )
+
+                weights.append(weight)
+
+                # Validate individual rule weights when configured.
+                rules: dict | None = settings.get("rules")
+
+                if rules is not None:
+                    if not isinstance(rules, dict) or not rules:
+                        raise ValueError(
+                            f"Invalid Trend scoring rules for {component}."
+                        )
+
+                    rule_weights: list[float] = []
+
+                    for rule_name, rule_settings in rules.items():
+                        if not isinstance(rule_settings, dict):
+                            raise ValueError(
+                                f"Invalid Trend scoring rule: {rule_name}."
+                            )
+
+                        rule_weight = rule_settings.get("weight")
+
+                        if (
+                            isinstance(rule_weight, bool)
+                            or not isinstance(rule_weight, (int, float))
+                            or not math.isfinite(rule_weight)
+                            or rule_weight < 0
+                        ):
+                            raise ValueError(
+                                f"Invalid Trend scoring rule weight "
+                                f"for {component}.{rule_name}: {rule_weight!r}."
+                            )
+
+                        rule_weights.append(rule_weight)
+
+                        logger.debug(
+                            "Trend scoring rule validated: "
+                            "component=%s, rule=%s, weight=%.4f.",
+                            component,
+                            rule_name,
+                            rule_weight,
+                        )
+
+                    total_rule_weight: float = sum(rule_weights)
+
+                    if not math.isclose(
+                        total_rule_weight,
+                        1.0,
+                        rel_tol=0.0,
+                        abs_tol=1e-9,
+                    ):
+                        raise ValueError(
+                            f"Trend scoring rule weights for {component} "
+                            f"must sum to 1.0; received {total_rule_weight:.6f}."
+                        )
+
+                logger.debug(
+                    "Trend scoring component validated: "
+                    "component=%s, weight=%.4f.",
+                    component,
+                    weight,
+                )
+
+            # A complete weighted score requires weights totaling 100%.
+            # Allow only a negligible floating-point rounding tolerance.
+            total_weight: float = sum(weights)
+
+            if not math.isclose(
+                total_weight,
+                1.0,
+                rel_tol=0.0,
+                abs_tol=1e-9,
+            ):
+                raise ValueError(
+                    "Trend scoring component weights must sum to 1.0; "
+                    f"received {total_weight:.6f}."
+                )
+
+            logger.debug(
+                "Trend scoring configuration validated successfully: "
+                "components=%d, total_weight=%.4f.",
+                len(required_components),
+                total_weight,
+            )
+
+        except Exception:
+            logger.exception(
+                "TrendSignal failed to validate scoring configuration."
+            )
+            raise
+
+    def _score_price_vs_sma200(
+        self,
+        percentage_difference: float,
+    ) -> float:
+        """
+        Score current price relative to its 200-day SMA using YAML rules.
+
+        Args:
+            percentage_difference: Percentage distance between current
+                price and the 200-day SMA.
+
+        Returns:
+            float: Configured score from 0 to 100.
+
+        Raises:
+            ValueError: If the percentage or scoring configuration is invalid.
+            Exception: Re-raises unexpected errors after logging.
+        """
+        try:
+            if (
+                isinstance(percentage_difference, bool)
+                or not isinstance(percentage_difference, (int, float))
+                or not math.isfinite(percentage_difference)
+            ):
+                raise ValueError(
+                    "Price vs SMA200 percentage must be a finite number."
+                )
+
+            rule_config = (
+                self.scoring_config["components"]
+                ["moving_averages"]["rules"]["price_vs_sma200"]
+            )
+
+            thresholds = rule_config["thresholds"]
+            scores = rule_config["scores"]
+
+            if percentage_difference < thresholds["strongly_bearish"]:
+                classification = "strongly_bearish"
+            elif percentage_difference < thresholds["bearish"]:
+                classification = "bearish"
+            elif percentage_difference <= thresholds["bullish"]:
+                classification = "neutral"
+            elif percentage_difference <= thresholds["strongly_bullish"]:
+                classification = "bullish"
+            else:
+                classification = "strongly_bullish"
+
+            score = float(scores[classification])
+
+            logger.debug(
+                "TrendSignal Price vs SMA200 scored: "
+                "percentage=%.2f, classification=%s, score=%.2f.",
+                percentage_difference,
+                classification,
+                score,
+            )
+
+            return score
+
+        except Exception:
+            logger.exception(
+                "TrendSignal failed to score Price vs SMA200."
+            )
+            raise
 
     @property
     def name(self) -> str:
@@ -361,6 +586,17 @@ class TrendSignal(MarketSignal):
                 ttl_seconds=sma_ttl,
             )
 
+            price_vs_sma200_pct = (
+                calculation_service.calculate_percentage_difference(
+                    value=current,
+                    reference_value=dma200_value,
+                )
+            )
+
+            price_vs_sma200_score = self._score_price_vs_sma200(
+                percentage_difference=price_vs_sma200_pct,
+            )
+
         except Exception:
             logger.exception(
                 "TrendSignal failed to calculate moving averages."
@@ -601,10 +837,14 @@ class TrendSignal(MarketSignal):
                 "calculated_values": {
                     "dma50": dma50_value,
                     "dma200": dma200_value,
+                    "price_vs_sma200_pct": price_vs_sma200_pct,
                     "adx": adx_result["value"],
                     "plus_di": adx_result["plus_di"],
                     "minus_di": adx_result["minus_di"],
                     "adx_strength": adx_result["strength"],
+                },
+                "scores": {
+                    "price_vs_sma200": price_vs_sma200_score,
                 },
                 "comparison": {
                     "proxy": self.proxy,

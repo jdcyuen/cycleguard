@@ -445,3 +445,49 @@ def test_adx_returns_zero_for_flat_market(
     assert result["adx"] == pytest.approx(0.0)
     assert result["plus_di"] == pytest.approx(0.0)
     assert result["minus_di"] == pytest.approx(0.0)
+
+def test_calculates_positive_percentage_difference(
+    service: CalculationService,
+) -> None:
+    result = service.calculate_percentage_difference(105.0, 100.0)
+
+    assert result == pytest.approx(5.0)
+
+
+def test_calculates_negative_percentage_difference(
+    service: CalculationService,
+) -> None:
+    result = service.calculate_percentage_difference(95.0, 100.0)
+
+    assert result == pytest.approx(-5.0)
+
+
+def test_calculates_zero_percentage_difference(
+    service: CalculationService,
+) -> None:
+    result = service.calculate_percentage_difference(100.0, 100.0)
+
+    assert result == pytest.approx(0.0)
+
+
+def test_rejects_zero_reference_value(
+    service: CalculationService,
+) -> None:
+    with pytest.raises(ValueError, match="Reference value cannot be zero"):
+        service.calculate_percentage_difference(105.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "value, reference_value",
+    [
+        (float("nan"), 100.0),
+        (100.0, float("inf")),
+    ],
+)
+def test_rejects_non_finite_values(
+    service: CalculationService,
+    value: float,
+    reference_value: float,
+) -> None:
+    with pytest.raises(ValueError, match="Values must be finite"):
+        service.calculate_percentage_difference(value, reference_value)

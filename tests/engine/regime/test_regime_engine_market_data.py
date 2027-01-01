@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
+from config.config_manager import get_config
 from engine.market_phase_detector import MarketPhaseDetector
 from engine.regime.evaluation_context import EvaluationContext
 from engine.regime.regime_engine import RegimeEngine
@@ -14,6 +15,7 @@ def test_regime_engine_accepts_market_phase_detector_data(mock_download):
 
     tickers = {
         "SPY": (249, 100, 110),
+        "^GSPC": (249, 100, 110),
         "^VIX": (249, 18, 15),
         "QQQ": (249, 100, 110),
         "SMH": (249, 100, 110),
@@ -51,10 +53,7 @@ def test_regime_engine_accepts_market_phase_detector_data(mock_download):
 
     config = {
         "signals": {
-            "trend": {
-                "class_path": "engine.regime.signals.trend.TrendSignal",
-                "inputs": ["SPY"],
-            },
+            "trend": get_config()["system"]["regime"]["regime_system"]["signals"]["trend"],
             "breadth": {
                 "class_path": "engine.regime.signals.breadth.BreadthSignal",
                 "inputs": ["SPY"],

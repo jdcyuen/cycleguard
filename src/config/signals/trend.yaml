@@ -44,6 +44,74 @@ trend:
   history_period: "2y"
 
   # ---------------------------------------------------------------------------
+  # TREND SCORING
+  #
+  # Provisional weights subject to historical validation.
+  # Moving averages establish direction.
+  # Price structure confirms the quality of directional progression.
+  # ADX measures the strength of directional movement.
+  # ---------------------------------------------------------------------------
+
+  scoring:
+    components:
+
+      # MOVING AVERAGES
+      #
+      # Establishes the primary direction of the trend.
+      moving_averages:
+        weight: 0.40
+
+        rules:
+          # Primary long-term trend filter.
+          # Measures the percentage distance of current price
+          # from SMA200.
+          #
+          # Provides evidence about long-term trend direction,
+          # not a prediction of future prices.
+          price_vs_sma200:
+            weight: 0.35
+
+            # Percentage distance of current price from SMA200.
+            # Provisional thresholds subject to historical validation.
+            thresholds:
+              strongly_bearish: -5.0
+              bearish: -1.0
+              bullish: 1.0
+              strongly_bullish: 5.0
+
+            # Directional scores from 0 (bearish) to 100 (bullish).
+            scores:
+              strongly_bearish: 0
+              bearish: 25
+              neutral: 50
+              bullish: 75
+              strongly_bullish: 100
+
+          # Alignment of intermediate and long-term trends.
+          sma50_vs_sma200:
+            weight: 0.30
+
+          # Responsive price confirmation, but more susceptible to noise.
+          price_vs_sma50:
+            weight: 0.20
+
+          # Measures the progression of the intermediate trend.
+          sma50_slope:
+            weight: 0.15
+
+      # PRICE STRUCTURE
+      #
+      # Confirms the quality and continuity of directional progression.
+      price_structure:
+        weight: 0.35
+
+      # ADX
+      #
+      # Measures the strength of directional movement.
+      adx:
+        weight: 0.25
+
+  # ---------------------------------------------------------------------------
   # ADX TREND STRENGTH
   # ---------------------------------------------------------------------------
 

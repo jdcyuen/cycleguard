@@ -3,10 +3,30 @@ from datetime import date
 
 import pytest
 import pandas as pd
+from pathlib import Path
 
+import yaml
 from engine.regime.signals.trend import TrendSignal
 from engine.regime.evaluation_context import EvaluationContext
 
+
+def make_trend_config() -> dict:
+    """Load the production Trend configuration for signal tests."""
+    config_path = (
+        Path(__file__).resolve().parents[4]
+        / "src"
+        / "config"
+        / "signals"
+        / "trend.yaml"
+    )
+
+    with config_path.open("r", encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
+
+    trend_config = config["trend"]
+    trend_config["inputs"] = ["SPY"]
+
+    return trend_config
 
 def make_evaluation_context() -> EvaluationContext:
     """Create an independent evaluation context for TrendSignal tests."""
@@ -84,8 +104,119 @@ def make_trend_ohlc(
         index=dates,
     )
 
+def test_trend_signal_accepts_configured_rule_weights():
+    """Accept valid component and individual rule weights."""
+    scoring = {
+        "components": {
+            "moving_averages": {
+                "weight": 0.40,
+                "rules": {
+                    "price_vs_sma200": {"weight": 0.35},
+                    "sma50_vs_sma200": {"weight": 0.30},
+                    "price_vs_sma50": {"weight": 0.20},
+                    "sma50_slope": {"weight": 0.15},
+                },
+            },
+            "price_structure": {"weight": 0.35},
+            "adx": {"weight": 0.25},
+        }
+    }
+
+    signal = TrendSignal({"scoring": scoring})
+
+    assert signal.scoring_config == scoring
+
+
+@pytest.mark.parametrize(
+    "rule_weights",
+    [
+        (0.35, 0.30, 0.20, 0.20),
+        (0.35, 0.30, 0.20, 0.10),
+        (-0.10, 0.30, 0.40, 0.40),
+        (0.35, 0.30, 0.35, None),
+        (0.35, 0.30, 0.35, True),
+        (0.35, 0.30, 0.35, float("nan")),
+    ],
+)
+def test_trend_signal_rejects_invalid_rule_weights(rule_weights):
+    """Reject invalid individual rule weights."""
+    price_sma200, sma50_sma200, price_sma50, sma50_slope = rule_weights
+
+    scoring = {
+        "components": {
+            "moving_averages": {
+                "weight": 0.40,
+                "rules": {
+                    "price_vs_sma200": {"weight": price_sma200},
+                    "sma50_vs_sma200": {"weight": sma50_sma200},
+                    "price_vs_sma50": {"weight": price_sma50},
+                    "sma50_slope": {"weight": sma50_slope},
+                },
+            },
+            "price_structure": {"weight": 0.35},
+            "adx": {"weight": 0.25},
+        }
+    }
+
+    with pytest.raises(ValueError):
+        TrendSignal({"scoring": scoring})
+
+def test_trend_signal_accepts_configured_scoring_weights():
+    scoring = {
+        "components": {
+            "moving_averages": {"weight": 0.50},
+            "price_structure": {"weight": 0.30},
+            "adx": {"weight": 0.20},
+        },
+    }
+
+    signal = TrendSignal({"scoring": scoring})
+
+    assert signal.scoring_config == scoring
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        (0.50, 0.30, 0.30),   # Sum exceeds 1.0
+        (0.50, 0.20, 0.20),   # Sum below 1.0
+        (-0.10, 0.60, 0.50),  # Negative weight
+        (0.50, 0.50, None),  # Missing weight
+        (0.50, 0.50, True),  # Boolean weight
+        (0.50, 0.50, float("nan")),  # Non-finite weight
+    ],
+)
+def test_trend_signal_rejects_invalid_scoring_weights(weights):
+    moving_averages, price_structure, adx = weights
+
+    scoring = {
+        "components": {
+            "moving_averages": {"weight": moving_averages},
+            "price_structure": {"weight": price_structure},
+            "adx": {"weight": adx},
+        },
+    }
+
+    with pytest.raises(ValueError):
+        TrendSignal({"scoring": scoring})
+
+
+def test_trend_signal_rejects_missing_scoring_component():
+    scoring = {
+        "components": {
+            "moving_averages": {"weight": 0.60},
+            "price_structure": {"weight": 0.40},
+        },
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Missing Trend scoring component: adx",
+    ):
+        TrendSignal({"scoring": scoring})
+
 def test_trend_signal_bullish():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
     data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
@@ -98,7 +229,7 @@ def test_trend_signal_bullish():
 
 
 def test_trend_signal_neutral():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
     data = make_trend_data(current=100.0)
 
     result = signal.evaluate(
@@ -111,7 +242,7 @@ def test_trend_signal_neutral():
 
 
 def test_trend_signal_bearish():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
     data = make_trend_data(current=95.0)
 
     result = signal.evaluate(
@@ -123,7 +254,7 @@ def test_trend_signal_bearish():
     assert result["value"] == 95.0
 
 def test_trend_signal_neutral_between_moving_averages():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
 
     dates = pd.bdate_range(
         end="2026-12-18",
@@ -149,11 +280,9 @@ def test_trend_signal_neutral_between_moving_averages():
     assert result["dma200"] == pytest.approx(104.975)
 
 def test_trend_signal_uses_configured_proxy():
-    signal = TrendSignal(
-        {
-            "inputs": ["VTI"],
-        }
-    )
+    config = make_trend_config()
+    config["inputs"] = ["VTI"]
+    signal = TrendSignal(config)
 
     assert signal.name == "trend"
 
@@ -171,7 +300,7 @@ def test_trend_signal_uses_configured_proxy():
     assert result["status"] == "bullish"
 
 def test_trend_signal_returns_explainable_evidence():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
     data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
@@ -184,11 +313,14 @@ def test_trend_signal_returns_explainable_evidence():
     assert evidence["raw_inputs"]["current"] == 105.0
     assert evidence["calculated_values"]["dma50"] == pytest.approx(100.1)
     assert evidence["calculated_values"]["dma200"] == pytest.approx(100.025)
+    assert evidence["calculated_values"]["price_vs_sma200_pct"] == pytest.approx(
+        ((105.0 - 100.025) / 100.025) * 100.0
+    )
     assert "rule" in evidence
     assert "why" in evidence
 
 def test_trend_signal_evidence_shows_comparison_result():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
     data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
@@ -205,7 +337,7 @@ def test_trend_signal_evidence_shows_comparison_result():
     assert comparison["status"] == "BULLISH"
 
 def test_trend_signal_why_explains_status():
-    signal = TrendSignal()
+    signal = TrendSignal(make_trend_config())
     data = make_trend_data(current=105.0)
 
     result = signal.evaluate(
@@ -221,11 +353,9 @@ def test_trend_signal_why_explains_status():
     assert "price is bullish" in why
 
 def test_trend_signal_uses_closing_price_history():
-    signal = TrendSignal(
-        {
-            "inputs": ["^GSPC"],
-        }
-    )
+    config = make_trend_config()
+    config["inputs"] = ["^GSPC"]
+    signal = TrendSignal(config)
 
     data = make_trend_data(
         proxy="^GSPC",
@@ -1351,12 +1481,12 @@ def test_calculate_price_structure_score_returns_none_for_insufficient_magnitude
 
 
 def test_evaluate_returns_equal_weighted_price_structure_score(monkeypatch):
-    signal = TrendSignal({
-        "price_structure": {
-            "directional_consistency_threshold": 75,
-            "minimum_swing_points": 3,
-        }
+    config = make_trend_config()
+    config["price_structure"].update({
+        "directional_consistency_threshold": 75,
+        "minimum_swing_points": 3,
     })
+    signal = TrendSignal(config)
 
     pivots = {
         "swing_highs": [
@@ -1416,12 +1546,12 @@ def test_evaluate_returns_equal_weighted_price_structure_score(monkeypatch):
 def test_evaluate_returns_no_price_structure_score_for_conflicting_swings(
     monkeypatch,
 ):
-    signal = TrendSignal({
-        "price_structure": {
-            "directional_consistency_threshold": 75,
-            "minimum_swing_points": 3,
-        }
+    config = make_trend_config()
+    config["price_structure"].update({
+        "directional_consistency_threshold": 75,
+        "minimum_swing_points": 3,
     })
+    signal = TrendSignal(config)
 
     pivots = {
         "swing_highs": [
@@ -1496,12 +1626,12 @@ def test_evaluate_returns_no_price_structure_score_for_conflicting_swings(
 def test_evaluate_returns_no_price_structure_score_with_insufficient_swings(
     monkeypatch,
 ):
-    signal = TrendSignal({
-        "price_structure": {
-            "directional_consistency_threshold": 75,
-            "minimum_swing_points": 3,
-        }
+    config = make_trend_config()
+    config["price_structure"].update({
+        "directional_consistency_threshold": 75,
+        "minimum_swing_points": 3,
     })
+    signal = TrendSignal(config)
 
     pivots = {
         "swing_highs": [
@@ -1555,10 +1685,10 @@ def test_adx_measures_strength_independently_of_direction(
     data["ohlc"] = ohlc
     data["closes"]["SPY"] = ohlc["close"].values
 
-    signal = TrendSignal({
-        "inputs": ["SPY"],
-        "adx": {"period": 14},
-    })
+    config = make_trend_config()
+    config["inputs"] = ["SPY"]
+    config["adx"]["period"] = 14
+    signal = TrendSignal(config)
 
     result = signal.evaluate(
         data=data,
@@ -1582,10 +1712,10 @@ def test_adx_failure_does_not_prevent_trend_evaluation(
     data["ohlc"] = ohlc
     data["closes"]["SPY"] = ohlc["close"].values
 
-    signal = TrendSignal({
-        "inputs": ["SPY"],
-        "adx": {"period": 14},
-    })
+    config = make_trend_config()
+    config["inputs"] = ["SPY"]
+    config["adx"]["period"] = 14
+    signal = TrendSignal(config)
 
     def fail_adx(*args: object, **kwargs: object) -> dict[str, float]:
         raise ValueError("Simulated ADX calculation failure.")

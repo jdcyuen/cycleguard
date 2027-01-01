@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import time
 from datetime import date
 from typing import MutableMapping
@@ -308,6 +309,30 @@ class CalculationService:
         except Exception:
             logger.exception(
                 "CalculationService failed to detect structure breaks."
+            )
+            raise
+
+    # ------------------------------------------------------------------
+    # CALCULATE PERCENTAGE DIFFERENCE
+    # ------------------------------------------------------------------
+    def calculate_percentage_difference(
+        self,
+        value: float,
+        reference_value: float,
+    ) -> float:
+        """Return the signed percentage difference from a reference value."""
+        try:
+            if not math.isfinite(value) or not math.isfinite(reference_value):
+                raise ValueError("Values must be finite numbers.")
+
+            if reference_value == 0:
+                raise ValueError("Reference value cannot be zero.")
+
+            return ((value - reference_value) / reference_value) * 100.0
+
+        except (TypeError, ValueError):
+            logger.exception(
+                "CalculationService failed to calculate percentage difference."
             )
             raise
 
