@@ -119,14 +119,194 @@ Each rule produces a score between 0 and 100.
 | Shared percentage difference      | Implemented |
 | Price vs SMA200 calculation       | Implemented |
 | Price vs SMA200 evidence          | Implemented |
-| Price vs SMA200 scoring rules     | Pending     |
+| Price vs SMA200 scoring rules     | Implemented — provisional thresholds |
 | Moving Average component score    | Pending     |
 | Price Structure component score   | Pending     |
 | ADX component score               | Pending     |
 | Overall numerical Trend score     | Pending     |
 
-No numerical scoring should be implemented until its
-methodology has been documented and reviewed.
+The Price vs SMA200 scoring rule is implemented using
+provisional thresholds and scores. These values must be
+historically validated before being considered final.
+
+## 8. Rule 1 — Price vs SMA200
+
+### 8.1 Purpose
+
+This rule measures the position of the current market price relative to its 200-day simple moving average.
+
+The SMA200 provides a reference for the longer-term market trend.
+
+- Price above SMA200 indicates bullish long-term price alignment.
+- Price below SMA200 indicates bearish long-term price alignment.
+- Price near SMA200 indicates neutral or potentially transitioning conditions.
+
+This rule is the primary directional measurement within the Moving Average component.
+
+### 8.2 Calculation
+
+Price Spread Percentage =
+
+    ((Current Price - SMA200) / SMA200) × 100
+
+Example:
+
+- Current Price: 5,150
+- SMA200: 5,000
+- Difference: +150
+- Percentage Spread: +3.00%
+
+The calculation uses the shared CalculationService percentage-difference method.
+
+### 8.3 Rule Weight Rationale
+
+Proposed Moving Average component weight: **35%**
+
+This rule receives the highest proposed weight within the Moving Average component because it directly measures the current market price against its long-term trend reference.
+
+It establishes the primary directional foundation for the Moving Average assessment.
+
+Effective contribution to the overall Trend score:
+
+40% × 35% = 14%
+
+**Status: Provisional — subject to historical validation.**
+
+### 8.4 Proposed Scoring Rules
+
+| Price Spread Percentage | Score | Classification |
+|---|---:|---|
+| Below -5% | 0 | Strongly Bearish |
+| -5% to below -1% | 25 | Bearish |
+| -1% to +1% inclusive | 50 | Neutral |
+| Above +1% to +5% | 75 | Bullish |
+| Above +5% | 100 | Strongly Bullish |
+
+Boundary handling:
+
+- Exactly -5% receives 25.
+- Exactly -1% receives 50.
+- Exactly +1% receives 50.
+- Exactly +5% receives 75.
+
+**Status: Configured in YAML — thresholds remain provisional pending historical validation.**
+
+### 8.5 Threshold Rationale
+
+The proposed thresholds distinguish the degree of separation between current price and the long-term moving average.
+
+- Below -5%: Significant bearish separation.
+- Between -1% and -5%: Bearish price alignment.
+- Within ±1%: Neutral zone intended to reduce sensitivity to small price differences.
+- Between +1% and +5%: Bullish price alignment.
+- Above +5%: Significant bullish separation.
+
+These thresholds are initial design assumptions and are not yet historically validated.
+
+### 8.6 Relationship to Other Moving Average Rules
+
+Rule 1 measures current price relative to SMA200.
+
+The other Moving Average rules evaluate different aspects of trend alignment:
+
+| Rule | Primary Measurement |
+|---|---|
+| Price vs SMA200 | Current price relative to long-term trend |
+| SMA50 vs SMA200 | Intermediate- and long-term moving-average alignment |
+| Price vs SMA50 | Current price relative to intermediate trend |
+| SMA50 Slope | Direction and progression of intermediate trend |
+
+Historical validation must determine whether these rules provide complementary information or introduce excessive correlation.
+
+### 8.7 Configuration Requirements
+
+The following settings are maintained in `src/config/signals/trend.yaml`:
+
+- Rule weight.
+- Percentage spread thresholds.
+- Score assigned to each classification.
+
+Current configuration:
+
+| Setting | Value |
+|---|---:|
+| Rule weight | 0.35 |
+| Strongly bearish threshold | -5.0% |
+| Bearish threshold | -1.0% |
+| Bullish threshold | +1.0% |
+| Strongly bullish threshold | +5.0% |
+
+Configured scores:
+
+| Classification | Score |
+|---|---:|
+| Strongly bearish | 0 |
+| Bearish | 25 |
+| Neutral | 50 |
+| Bullish | 75 |
+| Strongly bullish | 100 |
+
+Python must not contain hardcoded scoring thresholds, scores, or rule weights.
+
+### 8.8 Evidence Requirements
+
+The rule must expose sufficient evidence to explain its calculation and result.
+
+Existing evidence includes:
+
+- Current market price.
+- SMA200 value.
+- Percentage difference between current price and SMA200.
+- Calculated Rule 1 score.
+- Comparison values and categorical status.
+- Human-readable rule explanation.
+- Human-readable explanation using the calculated market values.
+
+The existing categorical Trend explanation must remain distinct from the numerical Rule 1 scoring result.
+
+### 8.9 Required Unit Tests
+
+Tests must verify:
+
+- Price substantially below SMA200.
+- Exactly -5%.
+- Exactly -1%.
+- Exactly 0%.
+- Exactly +1%.
+- Exactly +5%.
+- Price substantially above SMA200.
+- Missing or invalid percentage difference.
+- Non-finite percentage values.
+- Missing scoring configuration.
+- Correct YAML threshold and score selection.
+- Correct boundary classification.
+
+### 8.10 Historical Validation Requirements
+
+Evaluate:
+
+1. Whether price relative to SMA200 identifies meaningful long-term trend direction.
+2. Whether the proposed ±1% neutral zone reduces unnecessary classification changes.
+3. Whether the ±5% thresholds distinguish meaningful market separation.
+4. Whether the rule responds appropriately during market reversals.
+5. Whether its contribution complements the other Moving Average rules.
+6. Whether the proposed weight improves the overall Trend assessment out of sample.
+
+### 8.11 Implementation Status
+
+| Item | Status |
+|---|---|
+| SMA200 calculation | Implemented |
+| Shared percentage difference | Implemented |
+| Price vs SMA200 evidence | Implemented |
+| YAML scoring thresholds | Configured |
+| YAML scoring values | Configured |
+| Rule scoring method | Implemented |
+| Rule weight | Configured — provisional |
+| Threshold validation | Pending |
+| Historical validation | Pending |
+
+The scoring implementation exists, but the thresholds and weights remain provisional until historical validation supports their continued use.
 ## 9. Historical Validation Methodology
 
 ### 9.1 Historical Data Requirements
@@ -226,3 +406,139 @@ Determine whether the combined Trend score provides useful information about sub
 This distinction helps prevent over-optimization and circular validation.
 
 **Status: Approved methodology — implementation pending.**
+
+## 10. Rule 2 — SMA50 vs SMA200
+
+### 10.1 Purpose
+
+This rule measures the relationship between the 50-day and 200-day simple moving averages.
+
+- SMA50 above SMA200 indicates bullish intermediate- and long-term alignment.
+- SMA50 below SMA200 indicates bearish intermediate- and long-term alignment.
+- SMA50 near SMA200 indicates neutral or transitioning alignment.
+
+This rule evaluates underlying trend structure independently of short-term price fluctuations.
+
+### 10.2 Calculation
+
+SMA Spread Percentage =
+    ((SMA50 - SMA200) / SMA200) × 100
+
+Example:
+
+- SMA50: 5,150
+- SMA200: 5,000
+- Difference: +150
+- Percentage Spread: +3.00%
+
+The calculation should use the shared CalculationService percentage-difference method.
+
+### 10.3 Rule Weight Rationale
+
+Proposed Moving Average component weight: **30%**
+
+This rule receives the second-highest proposed weight within the Moving Average component.
+
+It measures sustained trend alignment, but should not dominate the direct long-term price measurement provided by Rule 1.
+
+Effective contribution to the overall Trend score:
+
+40% × 30% = 12%
+
+**Status: Provisional — subject to historical validation.**
+
+### 10.4 Proposed Scoring Rules
+
+| SMA Spread Percentage | Score | Classification |
+|-----------------------|------:|----------------|
+| Below -5% | 0 | Strongly Bearish |
+| -5% to below -1% | 25 | Bearish |
+| -1% to +1% inclusive | 50 | Neutral |
+| Above +1% to +5% | 75 | Bullish |
+| Above +5% | 100 | Strongly Bullish |
+
+Boundary handling:
+
+- Exactly -5% receives 25.
+- Exactly -1% receives 50.
+- Exactly +1% receives 50.
+- Exactly +5% receives 75.
+
+**Status: Proposed — not yet implemented.**
+
+### 10.5 Threshold Rationale
+
+The proposed thresholds distinguish meaningful separation between the intermediate- and long-term moving averages.
+
+- Beyond ±5%: Significant moving-average separation.
+- Between ±1% and ±5%: Directional alignment.
+- Within ±1%: Neutral zone intended to reduce sensitivity to small differences.
+
+These thresholds are initial design assumptions, not historically validated market boundaries.
+
+### 10.6 Relationship to Rule 1
+
+| Characteristic | Rule 1: Price vs SMA200 | Rule 2: SMA50 vs SMA200 |
+|---|---|---|
+| Comparison | Current price vs SMA200 | SMA50 vs SMA200 |
+| Measures | Current price alignment | Moving-average alignment |
+| Sensitivity | More responsive | More persistent |
+| Primary purpose | Long-term price position | Underlying trend structure |
+
+Although the rules measure different relationships, their signals may be correlated.
+
+Historical validation must determine whether including both rules improves the overall Trend assessment rather than double-counting similar market conditions.
+
+### 10.7 Configuration Requirements
+
+Once approved for implementation, the following must be configurable in `src/config/signals/trend.yaml`:
+
+- Rule weight.
+- Percentage spread thresholds.
+- Score assigned to each classification.
+- Classification labels, if supported by the scoring architecture.
+
+Python must not contain hardcoded scoring thresholds, scores, or rule weights.
+
+### 10.8 Required Unit Tests
+
+Before considering the rule complete, test:
+
+- SMA50 substantially below SMA200.
+- Exactly -5%.
+- Exactly -1%.
+- Exactly 0%.
+- Exactly +1%.
+- Exactly +5%.
+- SMA50 substantially above SMA200.
+- Missing SMA50.
+- Missing SMA200.
+- Zero or invalid SMA200.
+- Non-finite values.
+- Missing scoring configuration.
+
+### 10.9 Historical Validation Requirements
+
+Evaluate:
+
+1. Whether SMA50/SMA200 alignment identifies sustained trends.
+2. Whether the rule reacts too slowly during trend reversals.
+3. Whether it provides information beyond Rule 1.
+4. Whether the proposed ±1% neutral band reduces noise.
+5. Whether the ±5% thresholds distinguish meaningful trend separation.
+6. Whether the rule improves out-of-sample Trend score performance.
+
+### 10.10 Implementation Status
+
+| Item | Status |
+|---|---|
+| SMA50 calculation | Existing indicator |
+| SMA200 calculation | Existing indicator |
+| Percentage spread calculation | Pending |
+| Trend evidence | Pending |
+| Rule weight | Provisional |
+| Thresholds | Awaiting historical validation |
+| Numerical scoring | Not implemented |
+| Historical validation | Pending |
+
+No numerical scoring should be implemented until its methodology has been documented and reviewed.
