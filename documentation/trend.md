@@ -713,3 +713,226 @@ Evaluate:
 | Historical validation | Pending |
 
 No numerical scoring should be implemented until its methodology has been documented and reviewed.
+
+
+## 12. Rule 4 — SMA50 Slope
+
+### 12.1 Purpose
+
+This rule measures the direction and magnitude of change in the 50-day simple moving average over a defined historical period.
+
+The SMA50 slope provides evidence about the progression of the intermediate-term market trend.
+
+- Rising SMA50 indicates improving intermediate-term trend direction.
+- Falling SMA50 indicates deteriorating intermediate-term trend direction.
+- Relatively unchanged SMA50 indicates a flat or neutral intermediate-term trend.
+
+Unlike Rules 1 and 3, which measure current price relative to a moving average, this rule measures the direction of the moving average itself.
+
+### 12.2 Calculation
+
+Proposed measurement period: **20 trading days**.
+
+SMA50 Slope Percentage =
+
+    ((Current SMA50 - SMA50 from 20 Trading Days Ago)
+    / SMA50 from 20 Trading Days Ago) × 100
+
+Example:
+
+- Current SMA50: 5,100
+- SMA50 20 trading days ago: 5,050
+- Difference: +50
+- Percentage Slope: +0.99%
+
+The calculation measures the percentage change in SMA50 over the 20-trading-day measurement period.
+
+The implementation must use the shared CalculationService percentage-difference method.
+
+The historical SMA50 value must be calculated using information available on the evaluation date, without look-ahead bias.
+
+### 12.3 Rule Weight Rationale
+
+Proposed Moving Average component weight: **15%**
+
+This rule receives the lowest proposed weight within the Moving Average component.
+
+It measures the progression of the intermediate-term trend rather than the current position of price or the alignment of moving averages.
+
+Its lower weight reflects the possibility that slope measurements may lag turning points or remain temporarily positive or negative during market transitions.
+
+Effective contribution to the overall Trend score:
+
+40% × 15% = 6%
+
+**Status: Provisional — subject to historical validation.**
+
+### 12.4 Proposed Scoring Rules
+
+| SMA50 Slope Percentage | Score | Classification |
+|---|---:|---|
+| Below -1.0% | 0 | Strongly Bearish |
+| -1.0% to below -0.2% | 25 | Bearish |
+| -0.2% to +0.2% inclusive | 50 | Neutral |
+| Above +0.2% to +1.0% | 75 | Bullish |
+| Above +1.0% | 100 | Strongly Bullish |
+
+Boundary handling:
+
+- Exactly -1.0% receives 25.
+- Exactly -0.2% receives 50.
+- Exactly 0% receives 50.
+- Exactly +0.2% receives 50.
+- Exactly +1.0% receives 75.
+
+**Status: Proposed — not yet implemented.**
+
+### 12.5 Threshold Rationale
+
+The proposed thresholds distinguish the magnitude of intermediate-term moving-average progression.
+
+- Below -1.0%: Significant deterioration in the SMA50.
+- Between -0.2% and -1.0%: Bearish intermediate-term progression.
+- Within ±0.2%: Neutral zone representing relatively flat SMA50 progression.
+- Between +0.2% and +1.0%: Bullish intermediate-term progression.
+- Above +1.0%: Significant improvement in the SMA50.
+
+The neutral zone is intended to reduce sensitivity to small changes that may not represent meaningful trend progression.
+
+The thresholds are initial design assumptions and must be historically validated.
+
+### 12.6 Measurement Period Rationale
+
+The proposed 20-trading-day lookback represents approximately one trading month.
+
+It is intended to:
+
+- Reduce sensitivity to daily SMA50 fluctuations.
+- Measure sustained intermediate-term progression.
+- Provide a consistent comparison period.
+- Complement the current-price comparisons in Rules 1 and 3.
+
+Historical validation must determine whether 20 trading days is an appropriate measurement period.
+
+Alternative periods should be evaluated to determine whether shorter or longer lookbacks provide more reliable results.
+
+### 12.7 Relationship to Other Moving Average Rules
+
+| Rule | Primary Measurement |
+|---|---|
+| Rule 1: Price vs SMA200 | Current price relative to long-term trend |
+| Rule 2: SMA50 vs SMA200 | Intermediate- and long-term moving-average alignment |
+| Rule 3: Price vs SMA50 | Current price relative to intermediate-term trend |
+| Rule 4: SMA50 Slope | Direction and progression of intermediate-term trend |
+
+Rule 4 adds information about whether the intermediate-term moving average is rising, falling, or relatively flat.
+
+It complements the other rules by measuring trend progression rather than price position or moving-average alignment.
+
+Historical validation must determine whether this additional measurement improves the Moving Average component or introduces redundant information.
+
+### 12.8 Configuration Requirements
+
+The following settings must be configurable in `src/config/signals/trend.yaml`:
+
+- Rule weight.
+- SMA50 slope measurement period.
+- Percentage slope thresholds.
+- Score assigned to each classification.
+- Classification labels, if supported by the scoring architecture.
+
+Proposed configuration values:
+
+| Setting | Proposed Value |
+|---|---:|
+| Rule weight | 0.15 |
+| Lookback period | 20 trading days |
+| Strongly bearish threshold | -1.0% |
+| Bearish threshold | -0.2% |
+| Bullish threshold | +0.2% |
+| Strongly bullish threshold | +1.0% |
+
+Proposed scores:
+
+| Classification | Score |
+|---|---:|
+| Strongly bearish | 0 |
+| Bearish | 25 |
+| Neutral | 50 |
+| Bullish | 75 |
+| Strongly bullish | 100 |
+
+Python must not contain hardcoded scoring thresholds, scores, lookback periods, or rule weights.
+
+### 12.9 Evidence Requirements
+
+The rule must expose sufficient evidence to explain its calculation and result.
+
+Required evidence includes:
+
+- Current SMA50 value.
+- Historical SMA50 value from 20 trading days earlier.
+- Measurement period.
+- SMA50 percentage slope.
+- Calculated Rule 4 score.
+- Applied scoring classification.
+- Configured rule weight.
+- Human-readable explanation of the calculation and result.
+
+The evidence must make it possible to distinguish the current SMA50 value from its historical comparison value.
+
+### 12.10 Required Unit Tests
+
+Tests must verify:
+
+- Strongly negative SMA50 slope.
+- Exactly -1.0%.
+- Exactly -0.2%.
+- Exactly 0%.
+- Exactly +0.2%.
+- Exactly +1.0%.
+- Strongly positive SMA50 slope.
+- Rising SMA50.
+- Falling SMA50.
+- Flat SMA50.
+- Missing current SMA50.
+- Missing historical SMA50.
+- Zero or invalid historical SMA50.
+- Insufficient historical data.
+- Non-finite percentage values.
+- Missing scoring configuration.
+- Correct YAML threshold and score selection.
+- Correct boundary classification.
+- Correct historical lookback selection.
+
+### 12.11 Historical Validation Requirements
+
+Evaluate:
+
+1. Whether SMA50 slope identifies meaningful intermediate-term trend progression.
+2. Whether the 20-trading-day measurement period provides an appropriate balance between responsiveness and stability.
+3. Whether the proposed ±0.2% neutral zone reduces unnecessary classification changes.
+4. Whether the ±1.0% thresholds distinguish meaningful trend deterioration and improvement.
+5. Whether the rule responds appropriately during market reversals.
+6. Whether the rule provides information beyond Rules 1, 2, and 3.
+7. Whether alternative lookback periods improve reliability.
+8. Whether the proposed 15% weight improves the Moving Average component out of sample.
+
+### 12.12 Implementation Status
+
+| Item | Status |
+|---|---|
+| Current SMA50 calculation | Existing indicator |
+| Historical SMA50 retrieval | Pending |
+| Shared percentage difference | Existing calculation service |
+| SMA50 slope calculation | Not implemented |
+| SMA50 slope evidence | Pending |
+| YAML measurement period | Pending |
+| YAML scoring thresholds | Pending |
+| YAML scoring values | Pending |
+| Rule scoring method | Not implemented |
+| Rule weight | Proposed — 15% |
+| Threshold validation | Pending |
+| Historical validation | Pending |
+
+No numerical scoring should be implemented until its methodology has been documented and reviewed.
