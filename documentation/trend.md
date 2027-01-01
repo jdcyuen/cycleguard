@@ -936,3 +936,256 @@ Evaluate:
 | Historical validation | Pending |
 
 No numerical scoring should be implemented until its methodology has been documented and reviewed.
+
+## 13. Rule 1 — Market Structure
+
+### 13.1 Purpose
+
+Market Structure evaluates the sequence and relationship of confirmed price swing highs and swing lows to identify the prevailing directional structure of the market.
+
+It establishes whether the market is exhibiting:
+
+- Bullish structure
+- Bearish structure
+- Ranging or mixed structure
+
+Market Structure is the foundational element of the Price Structure component.
+
+It describes the prevailing condition rather than an individual breakout or reversal event. Break of Structure (BoS) and Change of Character (CHoCH) are evaluated separately.
+
+### 13.2 Structural Definitions
+
+Market Structure uses confirmed swing highs and swing lows.
+
+A bullish structure is characterized by:
+
+- Higher Highs (HH)
+- Higher Lows (HL)
+
+A bearish structure is characterized by:
+
+- Lower Highs (LH)
+- Lower Lows (LL)
+
+A ranging or mixed structure exists when:
+
+- Swing highs and lows do not establish a consistent directional sequence.
+- Bullish and bearish structural characteristics conflict.
+- There are insufficient confirmed swing points to establish a reliable directional structure.
+
+The classification must use confirmed pivots only. Unconfirmed pivots must not influence the Market Structure score.
+
+### 13.3 Classification Requirements
+
+The classification process must:
+
+1. Retrieve confirmed swing highs and swing lows.
+2. Evaluate their chronological sequence.
+3. Compare successive swing highs.
+4. Compare successive swing lows.
+5. Determine whether the combined sequence establishes bullish, bearish, or ranging/mixed structure.
+6. Record the evidence supporting the classification.
+
+A bullish classification requires a consistent higher-high and higher-low sequence.
+
+A bearish classification requires a consistent lower-high and lower-low sequence.
+
+Conflicting or insufficient evidence must produce a ranging/mixed classification.
+
+The classification must not infer a directional trend from a single swing point.
+
+### 13.4 Proposed Scoring Rules
+
+The proposed Market Structure scoring scale is:
+
+| Classification | Score |
+|---|---:|
+| Bullish | 100 |
+| Ranging / Mixed | 50 |
+| Bearish | 0 |
+
+These scores represent directional structural conditions.
+
+The neutral score of 50 ensures that a ranging or mixed structure does not independently create a bullish or bearish directional bias.
+
+The proposed scoring values are provisional and subject to historical validation.
+
+### 13.5 Price Structure Component Weight
+
+The Price Structure component contributes 35% to the overall Trend score.
+
+The proposed internal allocation is:
+
+| Element | Weight within Price Structure |
+|---|---:|
+| Market Structure | 50% |
+| Break of Structure (BoS) | 30% |
+| Change of Character (CHoCH) | 20% |
+| Total | 100% |
+
+The resulting effective contributions to the overall Trend score are:
+
+| Element | Effective Trend contribution |
+|---|---:|
+| Market Structure | 17.50% |
+| Break of Structure (BoS) | 10.50% |
+| Change of Character (CHoCH) | 7.00% |
+| Total Price Structure contribution | 35.00% |
+
+#### Rationale for the Allocation
+
+The allocation reflects the different roles and evidentiary strength of the three structural elements.
+
+**Market Structure — 50%**
+
+Market Structure receives the largest allocation because it establishes the prevailing directional condition using confirmed swing highs and swing lows.
+
+It provides the foundation for interpreting subsequent structural events. Neither BoS nor CHoCH should independently override the broader structural classification.
+
+**Break of Structure (BoS) — 30%**
+
+BoS receives the second-largest allocation because it provides evidence of continuation in the direction of the prevailing structure.
+
+A confirmed structural break demonstrates that price has moved beyond an established structural boundary in the direction of the existing trend.
+
+This provides stronger continuation evidence than simply observing that the existing structure remains intact.
+
+**Change of Character (CHoCH) — 20%**
+
+CHoCH receives a lower allocation because it identifies a potential change in directional behavior rather than confirming a completed reversal.
+
+A CHoCH can provide an early warning that the prevailing trend is weakening. However, price can subsequently resume its original direction without establishing a sustained reversal.
+
+Giving CHoCH a larger weight than BoS could make the Trend score excessively sensitive to early reversal warnings and temporary countertrend movements.
+
+#### Why BoS Receives More Weight Than CHoCH
+
+The proposed 30% BoS and 20% CHoCH allocation expresses a deliberate distinction:
+
+- Confirmed continuation evidence receives greater weight than a potential reversal warning.
+- An established structural condition remains the primary reference for directional assessment.
+- An early warning should influence the score without automatically overturning the prevailing trend.
+
+The alternative allocations must also be considered during historical validation:
+
+| Allocation scenario | Market Structure | BoS | CHoCH |
+|---|---:|---:|---:|
+| Proposed | 50% | 30% | 20% |
+| Reversed BoS/CHoCH | 50% | 20% | 30% |
+| Equal BoS/CHoCH | 50% | 25% | 25% |
+
+The proposed allocation is a design hypothesis, not an empirically established optimum.
+
+Historical validation must compare these alternatives across bullish markets, bearish markets, corrections, ranging conditions, and market transitions.
+
+The evaluation should determine whether the proposed allocation improves trend classification, reduces false signals, and identifies meaningful directional changes without excessive sensitivity to temporary price movements.
+
+All weights remain provisional until historical validation is completed.
+
+### 13.6 Relationship to BoS and CHoCH
+
+Market Structure, BoS, and CHoCH must remain separate scoring elements.
+
+Market Structure describes the current sequence of confirmed swing highs and lows.
+
+BoS identifies a confirmed structural break in the direction of the prevailing trend.
+
+CHoCH identifies a potential change in the prevailing directional structure.
+
+A CHoCH event must not automatically change the Market Structure classification.
+
+A reversal requires subsequent confirmed structural evidence.
+
+This separation prevents an individual price event from overriding the broader structural condition.
+
+### 13.7 Configuration Requirements
+
+All Market Structure parameters must be configurable through the Trend YAML configuration.
+
+Configuration must include:
+
+- Pivot confirmation period.
+- Swing lookback period.
+- Minimum required swing points.
+- Structural consistency threshold.
+- Bullish score.
+- Ranging/mixed score.
+- Bearish score.
+- Market Structure component weight.
+
+No scoring thresholds or weights should be hardcoded in the signal implementation.
+
+The existing Trend configuration values must remain the initial defaults unless historical validation justifies a change.
+
+### 13.8 Evidence Requirements
+
+The Market Structure result must expose:
+
+- Market Structure classification.
+- Confirmed swing highs used.
+- Confirmed swing lows used.
+- Chronological swing sequence.
+- Higher-high and higher-low determinations.
+- Lower-high and lower-low determinations.
+- Number of confirmed swing points.
+- Structural consistency assessment.
+- Assigned score.
+- Configured component weight.
+- Explanation supporting the classification.
+
+The evidence must allow the user to understand why the signal classified the market as bullish, bearish, or ranging/mixed.
+
+### 13.9 Required Unit Tests
+
+Tests must cover:
+
+- Consistent higher-high and higher-low sequences.
+- Consistent lower-high and lower-low sequences.
+- Mixed swing sequences.
+- Ranging structures.
+- Insufficient confirmed swing points.
+- Unconfirmed pivots.
+- Chronological ordering of swing points.
+- Structural consistency threshold boundaries.
+- Missing swing data.
+- Invalid swing data.
+- Missing configuration.
+- Invalid scoring configuration.
+- Correct score assignment.
+- Correct component weight application.
+- Deterministic results for identical inputs.
+
+### 13.10 Historical Validation Requirements
+
+Historical validation must evaluate:
+
+- Classification accuracy across bullish, bearish, and ranging markets.
+- Sensitivity to pivot confirmation periods.
+- Sensitivity to swing lookback periods.
+- Sensitivity to minimum swing-point requirements.
+- Stability of structural classifications.
+- Frequency of false bullish and bearish classifications.
+- Performance during market transitions.
+- Incremental value compared with moving-average signals.
+- Interaction with BoS and CHoCH.
+- Out-of-sample performance.
+
+Validation must include multiple market environments and avoid optimizing parameters exclusively for one historical period.
+
+### 13.11 Implementation Status
+
+Market Structure scoring methodology is documented.
+
+The existing price-structure analysis provides the foundation for confirmed swing-point identification and structural classification.
+
+The following remain subject to implementation verification:
+
+- Configurable Market Structure scoring.
+- Explicit score assignment.
+- Configurable component weighting.
+- Complete evidence exposure.
+- Integration into the overall Trend score.
+
+Historical validation remains pending.
+
+The proposed scoring values and weights must not be considered final until validation is complete.
