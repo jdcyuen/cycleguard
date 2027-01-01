@@ -542,3 +542,174 @@ Evaluate:
 | Historical validation | Pending |
 
 No numerical scoring should be implemented until its methodology has been documented and reviewed.
+
+## 11. Rule 3 — Price vs SMA50
+
+### 11.1 Purpose
+
+This rule measures the position of the current market price relative to its 50-day simple moving average.
+
+The SMA50 provides a reference for the intermediate-term market trend.
+
+- Price above SMA50 indicates bullish intermediate-term price alignment.
+- Price below SMA50 indicates bearish intermediate-term price alignment.
+- Price near SMA50 indicates neutral or potentially transitioning conditions.
+
+This rule measures intermediate-term price alignment independently of the longer-term SMA200 measurement.
+
+### 11.2 Calculation
+
+Price Spread Percentage =
+
+    ((Current Price - SMA50) / SMA50) × 100
+
+Example:
+
+- Current Price: 5,150
+- SMA50: 5,000
+- Difference: +150
+- Percentage Spread: +3.00%
+
+The calculation must use the shared CalculationService percentage-difference method.
+
+### 11.3 Rule Weight Rationale
+
+Proposed Moving Average component weight: **20%**
+
+This rule receives the third-highest proposed weight within the Moving Average component.
+
+It measures intermediate-term price alignment and provides a more responsive assessment of recent market direction than the SMA200 comparison.
+
+Its weight is lower than Rules 1 and 2 because short-term price fluctuations can produce temporary changes in the relationship between price and SMA50.
+
+Effective contribution to the overall Trend score:
+
+40% × 20% = 8%
+
+**Status: Provisional — subject to historical validation.**
+
+### 11.4 Proposed Scoring Rules
+
+| Price Spread Percentage | Score | Classification |
+|---|---:|---|
+| Below -5% | 0 | Strongly Bearish |
+| -5% to below -1% | 25 | Bearish |
+| -1% to +1% inclusive | 50 | Neutral |
+| Above +1% to +5% | 75 | Bullish |
+| Above +5% | 100 | Strongly Bullish |
+
+Boundary handling:
+
+- Exactly -5% receives 25.
+- Exactly -1% receives 50.
+- Exactly 0% receives 50.
+- Exactly +1% receives 50.
+- Exactly +5% receives 75.
+
+**Status: Proposed — not yet implemented.**
+
+### 11.5 Threshold Rationale
+
+The proposed thresholds provide a consistent scoring scale across the three price and moving-average comparison rules.
+
+- Below -5%: Significant bearish price separation.
+- Between -1% and -5%: Bearish intermediate-term price alignment.
+- Within ±1%: Neutral zone intended to reduce sensitivity to small price differences.
+- Between +1% and +5%: Bullish intermediate-term price alignment.
+- Above +5%: Significant bullish price separation.
+
+Using the same initial thresholds makes the three rules easier to compare.
+
+However, historical validation must determine whether the shorter-term SMA50 comparison requires different thresholds because of its greater sensitivity to recent price movements.
+
+These thresholds are initial design assumptions and are not historically validated.
+
+### 11.6 Relationship to Rules 1 and 2
+
+| Rule | Primary Measurement |
+|---|---|
+| Rule 1: Price vs SMA200 | Current price relative to long-term trend |
+| Rule 2: SMA50 vs SMA200 | Intermediate- and long-term moving-average alignment |
+| Rule 3: Price vs SMA50 | Current price relative to intermediate-term trend |
+
+Rule 3 provides a more responsive measurement of price alignment than Rule 1.
+
+It may identify improving or deteriorating intermediate-term conditions before the longer-term SMA200 relationship changes.
+
+However, the three rules may produce correlated signals.
+
+Historical validation must determine whether Rule 3 provides useful additional information or introduces excessive sensitivity and double-counting.
+
+### 11.7 Configuration Requirements
+
+Once approved for implementation, the following settings must be configurable in `src/config/signals/trend.yaml`:
+
+- Rule weight.
+- Percentage spread thresholds.
+- Score assigned to each classification.
+- Classification labels, if supported by the scoring architecture.
+
+Python must not contain hardcoded scoring thresholds, scores, or rule weights.
+
+### 11.8 Evidence Requirements
+
+The rule must expose sufficient evidence to explain its calculation and result.
+
+Required evidence includes:
+
+- Current market price.
+- SMA50 value.
+- Percentage difference between current price and SMA50.
+- Calculated Rule 3 score.
+- Applied scoring classification.
+- Configured rule weight.
+- Human-readable explanation of the calculation and result.
+
+The numerical Rule 3 explanation must remain distinct from the existing categorical Trend explanation.
+
+### 11.9 Required Unit Tests
+
+Tests must verify:
+
+- Price substantially below SMA50.
+- Exactly -5%.
+- Exactly -1%.
+- Exactly 0%.
+- Exactly +1%.
+- Exactly +5%.
+- Price substantially above SMA50.
+- Missing SMA50.
+- Invalid or zero SMA50.
+- Missing or invalid percentage difference.
+- Non-finite percentage values.
+- Missing scoring configuration.
+- Correct YAML threshold and score selection.
+- Correct boundary classification.
+
+### 11.10 Historical Validation Requirements
+
+Evaluate:
+
+1. Whether price relative to SMA50 identifies meaningful intermediate-term trend direction.
+2. Whether the proposed ±1% neutral zone reduces unnecessary classification changes.
+3. Whether the ±5% thresholds distinguish meaningful price separation.
+4. Whether the rule responds appropriately during market reversals.
+5. Whether the rule identifies changes earlier than Rule 1.
+6. Whether its signals complement Rules 1 and 2.
+7. Whether the proposed 20% weight improves the overall Trend assessment out of sample.
+
+### 11.11 Implementation Status
+
+| Item | Status |
+|---|---|
+| SMA50 calculation | Existing indicator |
+| Shared percentage difference | Existing calculation service |
+| Price vs SMA50 evidence | Pending |
+| YAML scoring thresholds | Pending |
+| YAML scoring values | Pending |
+| Rule scoring method | Not implemented |
+| Rule weight | Proposed — 20% |
+| Threshold validation | Pending |
+| Historical validation | Pending |
+
+No numerical scoring should be implemented until its methodology has been documented and reviewed.
