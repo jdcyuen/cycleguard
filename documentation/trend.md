@@ -1189,3 +1189,466 @@ The following remain subject to implementation verification:
 Historical validation remains pending.
 
 The proposed scoring values and weights must not be considered final until validation is complete.
+
+## 14. Rule 2 — Market Structure: Break of Structure (BoS)
+
+### 14.1 Purpose
+
+Break of Structure (BoS) identifies a confirmed price movement beyond an established structural boundary in the direction of the prevailing market structure.
+
+BoS is used to determine whether the existing directional trend is demonstrating continuation.
+
+Market Structure describes the prevailing sequence of confirmed swing highs and swing lows.
+
+BoS adds evidence that price is continuing in the direction established by that structure.
+
+The purpose of BoS scoring is to strengthen confidence in an established trend when continuation is confirmed.
+
+BoS is not intended to independently establish the prevailing market direction.
+
+### 14.2 What Constitutes a Break of Structure
+
+A valid BoS requires a confirmed structural level and a confirmed price break in the direction of the prevailing structure.
+
+**Bullish BoS**
+
+A bullish BoS occurs when:
+
+- The prevailing Market Structure is bullish.
+- A previously confirmed swing high establishes the structural resistance level.
+- A subsequent completed price bar closes above that swing high.
+
+This confirms an upward structural continuation event.
+
+**Bearish BoS**
+
+A bearish BoS occurs when:
+
+- The prevailing Market Structure is bearish.
+- A previously confirmed swing low establishes the structural support level.
+- A subsequent completed price bar closes below that swing low.
+
+This confirms a downward structural continuation event.
+
+A wick or temporary intraday penetration beyond a structural level does not constitute a confirmed BoS.
+
+Only completed closing prices may confirm a structural break.
+
+### 14.3 Why BoS Is Used in Trend Assessment
+
+Market Structure identifies the prevailing directional condition, but that condition alone does not establish whether the trend is continuing to make progress.
+
+BoS provides additional evidence by identifying confirmed continuation beyond an established structural boundary.
+
+The distinction is important:
+
+- Market Structure establishes the prevailing direction.
+- BoS confirms continuation in that direction.
+- CHoCH warns that the prevailing direction may be changing.
+
+This separation allows CycleGuard to distinguish an established trend from one demonstrating continued directional movement.
+
+BoS therefore contributes additional confirmation without replacing the underlying Market Structure classification.
+
+### 14.4 Relationship Between BoS and CHoCH
+
+The direction of a structural break must be interpreted in relation to the prevailing Market Structure.
+
+In bullish structure:
+
+- A confirmed break above a previous swing high is bullish BoS.
+- A confirmed break below a previous higher low is a potential bearish CHoCH.
+
+In bearish structure:
+
+- A confirmed break below a previous swing low is bearish BoS.
+- A confirmed break above a previous lower high is a potential bullish CHoCH.
+
+A break against the prevailing structure must not be incorrectly classified as BoS.
+
+A CHoCH event does not automatically establish a completed reversal.
+
+### 14.5 Proposed Scoring Rules
+
+BoS uses the common 0–100 Trend scoring scale.
+
+The proposed scoring rules are:
+
+| BoS condition | Score | Interpretation |
+|---|---:|---|
+| Confirmed bullish BoS | 100 | Strong bullish continuation evidence |
+| No confirmed BoS | 50 | No additional directional continuation evidence |
+| Confirmed bearish BoS | 0 | Strong bearish continuation evidence |
+
+The scores are directional:
+
+- 100 represents confirmed bullish continuation.
+- 50 represents the absence of confirmed continuation evidence.
+- 0 represents confirmed bearish continuation.
+
+The neutral score does not indicate that the market is ranging or that the prevailing structure has weakened.
+
+It means that BoS has not supplied additional directional confirmation.
+
+A missing or invalid structural analysis must not automatically receive a score of 50. Missing data must be identified separately and handled according to the Trend signal's data-quality requirements.
+
+The proposed scoring values remain provisional pending historical validation.
+
+### 14.6 BoS Component Weight
+
+BoS receives a proposed weight of 30% within the Price Structure component.
+
+The Price Structure component contributes 35% to the overall Trend score.
+
+The effective BoS contribution to the overall Trend score is therefore:
+
+35% × 30% = 10.50%
+
+BoS receives the second-largest allocation within Price Structure because confirmed continuation provides meaningful evidence supporting the prevailing trend.
+
+Its weight is lower than Market Structure because a continuation event should not outweigh the broader sequence of confirmed swing highs and lows.
+
+Its weight is higher than CHoCH because a confirmed continuation event provides stronger directional evidence than an early warning of a possible reversal.
+
+The 30% allocation is a design hypothesis rather than an empirically established optimum.
+
+Historical validation must determine whether this allocation provides useful incremental information without causing the Trend score to become excessively dependent on individual breakout events.
+
+### 14.7 Detection and Confirmation Requirements
+
+BoS detection must follow these requirements:
+
+1. Use confirmed swing highs and swing lows only.
+2. Identify the prevailing Market Structure before classifying a structural break.
+3. Use the appropriate structural boundary for the prevailing direction.
+4. Require a completed closing price beyond the structural boundary.
+5. Do not treat wick penetration as confirmation.
+6. Prevent an already-consumed structural level from repeatedly generating the same event.
+7. Preserve the chronological relationship between the structural level and the confirming price bar.
+8. Suppress invalid or ambiguous events during structural transitions.
+
+The implementation must use the existing price-structure analysis services through the established CalculationService and EvaluationContext architecture.
+
+The Trend signal must not instantiate PriceStructureAnalyzer directly.
+
+### 14.8 Event Persistence and Evidence
+
+The BoS result must expose:
+
+- BoS classification.
+- Prevailing Market Structure.
+- Direction of the confirmed break.
+- Structural level that was broken.
+- Price closing value that confirmed the break.
+- Date of the structural level.
+- Date of the confirming price bar.
+- Confirmation status.
+- Assigned score.
+- Configured component weight.
+- Explanation supporting the result.
+
+The implementation must distinguish a newly confirmed BoS from a previously detected event.
+
+Repeated evaluation of the same historical event must not create multiple independent continuation signals.
+
+The event must be traceable to the confirmed structural level and the price bar that crossed it.
+
+### 14.9 Required Unit Tests
+
+Tests must cover:
+
+- Bullish BoS following bullish Market Structure.
+- Bearish BoS following bearish Market Structure.
+- Bullish break against bearish structure classified as CHoCH rather than BoS.
+- Bearish break against bullish structure classified as CHoCH rather than BoS.
+- Closing price above a confirmed swing high.
+- Closing price below a confirmed swing low.
+- Wick penetration without a closing-price confirmation.
+- Price closing exactly at the structural boundary.
+- Unconfirmed swing levels.
+- Missing swing levels.
+- Insufficient historical data.
+- Duplicate event suppression.
+- Structural transition suppression.
+- Correct directional score assignment.
+- Correct neutral score when no confirmed BoS exists.
+- Missing data distinguished from a valid neutral result.
+- Correct component weight application.
+- Deterministic results for identical inputs.
+
+### 14.10 Historical Validation Requirements
+
+Historical validation must evaluate:
+
+- Frequency of confirmed bullish and bearish BoS events.
+- Continuation performance following confirmed BoS events.
+- False continuation signals.
+- Performance across bullish, bearish, and ranging markets.
+- Performance during market transitions.
+- Sensitivity to pivot confirmation periods.
+- Sensitivity to swing lookback periods.
+- Sensitivity to structural confirmation rules.
+- Incremental predictive value beyond Market Structure alone.
+- Interaction with CHoCH events.
+- Effect of the proposed 30% weight on the overall Trend score.
+- Alternative BoS weights, including 20% and 25%.
+- Out-of-sample performance.
+
+Validation must determine whether BoS contributes meaningful information beyond the underlying Market Structure classification.
+
+The evaluation must avoid counting the same structural event repeatedly and must prevent future information from influencing historical signal calculations.
+
+### 14.11 Implementation Status
+
+BoS detection is supported by the existing price-structure analysis architecture.
+
+The following require implementation verification:
+
+- Explicit BoS classification and confirmation.
+- Directional scoring.
+- Neutral scoring when no confirmed BoS exists.
+- Separation of missing data from neutral results.
+- Configurable BoS scoring weight.
+- Complete evidence exposure.
+- Integration into the Price Structure component score.
+
+Historical validation remains pending.
+
+The proposed scoring values and 30% weight must not be considered final until validation is complete.
+
+## 15. Rule 3 — Market Structure: Change of Character (CHoCH)
+
+### 15.1 Purpose
+
+Change of Character (CHoCH) identifies a potential change in the prevailing directional behavior of the market.
+
+It occurs when price breaks an established structural level in the direction opposite to the prevailing Market Structure.
+
+CHoCH is used as an early warning that the existing trend may be weakening or transitioning.
+
+Its purpose within CycleGuard is to identify potential deterioration in the prevailing trend before a fully established structural reversal occurs.
+
+CHoCH does not independently confirm a reversal and must not automatically change the Market Structure classification.
+
+### 15.2 What Constitutes a Change of Character
+
+A valid CHoCH requires a confirmed structural level and a completed price bar closing beyond that level in the direction opposite to the prevailing structure.
+
+**Bearish CHoCH**
+
+A bearish CHoCH occurs when:
+
+- The prevailing Market Structure is bullish.
+- A previously confirmed higher low establishes the structural support level.
+- A subsequent completed price bar closes below that higher low.
+
+This indicates that the bullish sequence of higher lows may be weakening.
+
+**Bullish CHoCH**
+
+A bullish CHoCH occurs when:
+
+- The prevailing Market Structure is bearish.
+- A previously confirmed lower high establishes the structural resistance level.
+- A subsequent completed price bar closes above that lower high.
+
+This indicates that the bearish sequence of lower highs may be weakening.
+
+A wick or temporary intraday penetration beyond a structural level does not constitute a confirmed CHoCH.
+
+Only completed closing prices may confirm a structural break.
+
+### 15.3 Why CHoCH Is Used in Trend Assessment
+
+Market Structure describes the prevailing directional condition, while BoS identifies confirmed continuation in that direction.
+
+Neither alone provides an explicit early warning when price begins violating the structural conditions supporting the existing trend.
+
+CHoCH addresses this gap.
+
+It identifies a structural break against the prevailing direction and provides evidence that the existing trend may be losing strength.
+
+This information is important because a Trend indicator should not only recognize established trends and continuation events. It should also identify conditions that may precede a transition.
+
+CHoCH therefore contributes early-warning information to the overall Trend assessment.
+
+### 15.4 Difference Between CHoCH and BoS
+
+BoS and CHoCH both identify structural breaks, but their meanings depend on the direction of the break relative to the prevailing Market Structure.
+
+| Prevailing structure | Structural break | Classification |
+|---|---|---|
+| Bullish | Above previous swing high | Bullish BoS |
+| Bullish | Below previous higher low | Bearish CHoCH |
+| Bearish | Below previous swing low | Bearish BoS |
+| Bearish | Above previous lower high | Bullish CHoCH |
+
+BoS provides evidence of trend continuation.
+
+CHoCH provides an early warning of possible trend deterioration or transition.
+
+A CHoCH event must not be treated as a completed reversal. Subsequent confirmed structural evidence is required before Market Structure changes direction.
+
+### 15.5 Proposed Scoring Rules
+
+CHoCH uses the common 0–100 Trend scoring scale.
+
+The proposed scoring rules are:
+
+| CHoCH condition | Score | Interpretation |
+|---|---:|---|
+| Confirmed bullish CHoCH | 100 | Early warning of potential bullish transition |
+| No confirmed CHoCH | 50 | No additional reversal warning |
+| Confirmed bearish CHoCH | 0 | Early warning of potential bearish transition |
+
+The score represents the direction of the potential structural change, not confirmation that the market has reversed.
+
+For example:
+
+- A bearish CHoCH during bullish Market Structure receives a score of 0.
+- A bullish CHoCH during bearish Market Structure receives a score of 100.
+- No confirmed CHoCH receives a neutral score of 50.
+
+The neutral score means that no confirmed change-of-character event has been identified. It does not mean that the prevailing Market Structure is neutral.
+
+Missing or invalid structural data must not automatically receive a score of 50. Missing data must be identified separately and handled according to the Trend signal's data-quality requirements.
+
+The proposed scoring values remain provisional pending historical validation.
+
+### 15.6 CHoCH Component Weight
+
+CHoCH receives a proposed weight of 20% within the Price Structure component.
+
+The Price Structure component contributes 35% to the overall Trend score.
+
+The effective CHoCH contribution to the overall Trend score is therefore:
+
+35% × 20% = 7.00%
+
+CHoCH receives the smallest allocation within Price Structure because it identifies a potential directional change rather than confirming a completed reversal.
+
+Its role is to provide an early warning without allowing a single countertrend structural break to dominate the overall Trend assessment.
+
+#### Rationale for the 20% Allocation
+
+The proposed allocation reflects three considerations:
+
+1. Market Structure establishes the prevailing directional condition and therefore receives the greatest weight.
+2. BoS provides confirmed continuation evidence and receives a greater weight than CHoCH.
+3. CHoCH provides an early warning of possible deterioration but does not establish that a reversal has occurred.
+
+Assigning CHoCH a weight greater than BoS could make the Trend score excessively sensitive to temporary countertrend movements.
+
+However, assigning too little weight could cause CycleGuard to respond too slowly when the prevailing structure begins to deteriorate.
+
+The proposed 20% allocation is intended to balance early warning sensitivity against the risk of false reversal signals.
+
+The 20% allocation is a design hypothesis rather than an empirically established optimum.
+
+Historical validation must compare the proposed allocation with alternatives, including 30% and 25%, while adjusting the BoS allocation so the Price Structure weights continue to total 100%.
+
+### 15.7 Detection and Confirmation Requirements
+
+CHoCH detection must follow these requirements:
+
+1. Use confirmed swing highs and swing lows only.
+2. Identify the prevailing Market Structure before classifying a structural break.
+3. Identify the appropriate structural boundary opposite to the prevailing direction.
+4. Require a completed closing price beyond the structural boundary.
+5. Do not treat wick penetration as confirmation.
+6. Prevent an already-consumed structural level from repeatedly generating the same event.
+7. Preserve the chronological relationship between the structural level and the confirming price bar.
+8. Suppress invalid or ambiguous events during structural transitions.
+9. Do not automatically reverse the Market Structure classification following CHoCH.
+
+The implementation must use the existing price-structure analysis services through the established CalculationService and EvaluationContext architecture.
+
+The Trend signal must not instantiate PriceStructureAnalyzer directly.
+
+### 15.8 Event Persistence and Evidence
+
+The CHoCH result must expose:
+
+- CHoCH classification.
+- Prevailing Market Structure.
+- Direction of the potential structural change.
+- Structural level that was broken.
+- Price closing value that confirmed the break.
+- Date of the structural level.
+- Date of the confirming price bar.
+- Confirmation status.
+- Assigned score.
+- Configured component weight.
+- Explanation supporting the result.
+
+The implementation must distinguish a newly confirmed CHoCH from a previously detected event.
+
+Repeated evaluation of the same historical event must not create multiple independent reversal warnings.
+
+The event must be traceable to the confirmed structural level and the price bar that crossed it.
+
+### 15.9 Required Unit Tests
+
+Tests must cover:
+
+- Bearish CHoCH following bullish Market Structure.
+- Bullish CHoCH following bearish Market Structure.
+- Bullish break during bullish structure classified as BoS rather than CHoCH.
+- Bearish break during bearish structure classified as BoS rather than CHoCH.
+- Closing price below a confirmed higher low.
+- Closing price above a confirmed lower high.
+- Wick penetration without closing-price confirmation.
+- Price closing exactly at the structural boundary.
+- Unconfirmed swing levels.
+- Missing swing levels.
+- Insufficient historical data.
+- Duplicate event suppression.
+- Structural transition suppression.
+- Correct directional score assignment.
+- Correct neutral score when no confirmed CHoCH exists.
+- Missing data distinguished from a valid neutral result.
+- Correct component weight application.
+- Deterministic results for identical inputs.
+- CHoCH does not automatically reverse Market Structure.
+
+### 15.10 Historical Validation Requirements
+
+Historical validation must evaluate:
+
+- Frequency of bullish and bearish CHoCH events.
+- Frequency of false reversal warnings.
+- Frequency of successful subsequent structural reversals.
+- Time between CHoCH and subsequent Market Structure confirmation.
+- Performance across bullish, bearish, and ranging markets.
+- Performance during market transitions.
+- Sensitivity to pivot confirmation periods.
+- Sensitivity to swing lookback periods.
+- Sensitivity to structural confirmation rules.
+- Incremental predictive value beyond Market Structure and BoS.
+- Interaction with BoS events.
+- Effect of the proposed 20% weight on the overall Trend score.
+- Alternative CHoCH weights, including 25% and 30%, with corresponding BoS adjustments.
+- Out-of-sample performance.
+
+Validation must determine whether CHoCH provides meaningful early-warning information without generating excessive false reversal signals.
+
+The evaluation must avoid counting the same structural event repeatedly and must prevent future information from influencing historical signal calculations.
+
+### 15.11 Implementation Status
+
+CHoCH detection is supported by the existing price-structure analysis architecture.
+
+The following require implementation verification:
+
+- Explicit CHoCH classification and confirmation.
+- Directional scoring.
+- Neutral scoring when no confirmed CHoCH exists.
+- Separation of missing data from neutral results.
+- Configurable CHoCH scoring weight.
+- Complete evidence exposure.
+- Integration into the Price Structure component score.
+- Prevention of automatic Market Structure reversal following CHoCH.
+
+Historical validation remains pending.
+
+The proposed scoring values and 20% weight must not be considered final until validation is complete.
